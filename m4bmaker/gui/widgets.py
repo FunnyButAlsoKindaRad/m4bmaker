@@ -98,10 +98,10 @@ class FolderDropZone(QFrame):
 
         self._edit = QLineEdit()
         placeholder = (
-            "Drag a folder or .m4b file here"
-            "  \u00b7  Build\u2026 for new  \u00b7  Edit\u2026 for existing"
+            "Drag a folder or audio file here"
+            "  \u00b7  Folder\u2026  \u00b7  Audio File\u2026"
             if self._accept_m4b
-            else "Drag a folder here or click Build\u2026"
+            else "Drag a folder here or click Folder\u2026"
         )
         self._edit.setPlaceholderText(placeholder)
         self._edit.setReadOnly(True)
@@ -115,18 +115,18 @@ class FolderDropZone(QFrame):
         self._clear_btn.clicked.connect(self._on_clear_clicked)
         layout.addWidget(self._clear_btn)
 
-        btn = QPushButton("Build\u2026")
-        btn.setFixedWidth(80)
+        btn = QPushButton("Folder\u2026")
+        btn.setFixedWidth(84)
         btn.setFixedHeight(34)
-        btn.setToolTip("Choose a folder of audio files to build a new M4B")
+        btn.setToolTip("Choose a folder of audio files")
         btn.clicked.connect(self._browse)
         layout.addWidget(btn)
 
         if self._accept_m4b:
-            m4b_btn = QPushButton("Edit\u2026")
-            m4b_btn.setFixedWidth(80)
+            m4b_btn = QPushButton("Audio File\u2026")
+            m4b_btn.setFixedWidth(96)
             m4b_btn.setFixedHeight(34)
-            m4b_btn.setToolTip("Choose an existing .m4b file to edit its chapters")
+            m4b_btn.setToolTip("Choose a single audio file (.m4b, .mp3, .m4a, etc.)")
             m4b_btn.clicked.connect(self._browse_m4b)
             layout.addWidget(m4b_btn)
 
@@ -682,46 +682,50 @@ class ChapterTable(QTableWidget):
 
     def populate(self, chapters: list[Any]) -> None:
         """Replace table contents with *chapters*."""
-        self._undo_stack.clear()
-        self._revert_times.clear()
-        self._custom_cues.clear()
-        self.setRowCount(0)
-        for ch in chapters:
-            row = self.rowCount()
-            self.insertRow(row)
+        was_blocked = self.blockSignals(True)
+        try:
+            self._undo_stack.clear()
+            self._revert_times.clear()
+            self._custom_cues.clear()
+            self.setRowCount(0)
+            for ch in chapters:
+                row = self.rowCount()
+                self.insertRow(row)
 
-            # Column 0 — chapter number (read-only)
-            n = QTableWidgetItem(str(ch.index))
-            n.setFlags(Qt.ItemFlag.ItemIsSelectable | Qt.ItemFlag.ItemIsEnabled)
-            n.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
-            n.setForeground(QColor(_INK_MUTED))
-            self.setItem(row, self.COL_NUM, n)
+                # Column 0 — chapter number (read-only)
+                n = QTableWidgetItem(str(ch.index))
+                n.setFlags(Qt.ItemFlag.ItemIsSelectable | Qt.ItemFlag.ItemIsEnabled)
+                n.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
+                n.setForeground(QColor(_INK_MUTED))
+                self.setItem(row, self.COL_NUM, n)
 
-            # Column 1 — start time (editable via _TimeDelegate)
-            ts = _ms_to_display(int(ch.start_time * 1000))
-            ti = QTableWidgetItem(ts)
-            ti.setFlags(
-                Qt.ItemFlag.ItemIsSelectable
-                | Qt.ItemFlag.ItemIsEnabled
-                | Qt.ItemFlag.ItemIsEditable
-            )
-            ti.setForeground(QColor(_INK_MUTED))
-            ti.setData(Qt.ItemDataRole.UserRole, None)  # None = unmodified
-            self.setItem(row, self.COL_TIME, ti)
+                # Column 1 — start time (editable via _TimeDelegate)
+                ts = _ms_to_display(int(ch.start_time * 1000))
+                ti = QTableWidgetItem(ts)
+                ti.setFlags(
+                    Qt.ItemFlag.ItemIsSelectable
+                    | Qt.ItemFlag.ItemIsEnabled
+                    | Qt.ItemFlag.ItemIsEditable
+                )
+                ti.setForeground(QColor(_INK_MUTED))
+                ti.setData(Qt.ItemDataRole.UserRole, None)  # None = unmodified
+                self.setItem(row, self.COL_TIME, ti)
 
-            # Column 2 — title (editable)
-            title_item = QTableWidgetItem(ch.title)
-            title_item.setFlags(
-                Qt.ItemFlag.ItemIsSelectable
-                | Qt.ItemFlag.ItemIsEnabled
-                | Qt.ItemFlag.ItemIsEditable
-            )
-            self.setItem(row, self.COL_TITLE, title_item)
+                # Column 2 — title (editable)
+                title_item = QTableWidgetItem(ch.title)
+                title_item.setFlags(
+                    Qt.ItemFlag.ItemIsSelectable
+                    | Qt.ItemFlag.ItemIsEnabled
+                    | Qt.ItemFlag.ItemIsEditable
+                )
+                self.setItem(row, self.COL_TITLE, title_item)
 
-            # Column 3 — Undo button placeholder
-            undo_item = QTableWidgetItem("")
-            undo_item.setFlags(Qt.ItemFlag.ItemIsSelectable | Qt.ItemFlag.ItemIsEnabled)
-            self.setItem(row, self.COL_UNDO, undo_item)
+                # Column 3 — Undo button placeholder
+                undo_item = QTableWidgetItem("")
+                undo_item.setFlags(Qt.ItemFlag.ItemIsSelectable | Qt.ItemFlag.ItemIsEnabled)
+                self.setItem(row, self.COL_UNDO, undo_item)
+        finally:
+            self.blockSignals(was_blocked)
 
     def mark_chapter_aligned(self, row: int, new_time_s: float, old_time_s: float) -> None:
         """Update chapter row start time from smart alignment and add an in-row undo button."""

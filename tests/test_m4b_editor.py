@@ -482,3 +482,51 @@ class TestSaveM4bChapters:
         with patch("subprocess.run", side_effect=TimeoutExpired("ffmpeg", 600)):
             with pytest.raises(M4BError, match="timed out"):
                 save_m4b_chapters(source, chapters, 60.0, dest, "ffmpeg")
+
+    def test_faststart_passes_movflags(self, tmp_path):
+        chapters = self._chapters(tmp_path)
+        source = tmp_path / "in.m4b"
+        source.write_bytes(b"\x00" * 32)
+        dest = tmp_path / "out.m4b"
+        captured_cmd: list[list[str]] = []
+
+        def fake_run(cmd, **_kw):
+            captured_cmd.append(list(cmd))
+            Path(cmd[-1]).write_bytes(b"FAKE")
+            return MagicMock(returncode=0)
+
+        with patch("subprocess.run", side_effect=fake_run):
+            save_m4b_chapters(
+                source, chapters, 60.0, dest, "ffmpeg", faststart=True
+            )
+
+        assert captured_cmd
+        cmd = captured_cmd[0]
+        assert "-movflags" in cmd
+        assert "+faststart" in cmd
+
+    def test_cover_writes_covr_atom(self, tmp_path):
+        chapters = self._chapters(tmp_path)
+        source = tmp_path / "in.m4b"
+        source.write_bytes(b"\x00" * 32)
+        dest = tmp_path / "out.m4b"
+        cover = tmp_path / "cover.jpg"
+        cover.write_bytes(b"\xff\xd8\xff\xe0" + b"\x00" * 64)
+
+        mock_audio = MagicMock()
+        mock_audio.tags = {}
+
+        def fake_run(cmd, **_kw):
+            Path(cmd[-1]).write_bytes(b"FAKE")
+            return MagicMock(returncode=0)
+
+        with (
+            patch("subprocess.run", side_effect=fake_run),
+            patch("mutagen.mp4.MP4", return_value=mock_audio),
+        ):
+            save_m4b_chapters(
+                source, chapters, 60.0, dest, "ffmpeg", cover=cover
+            )
+
+        assert "covr" in mock_audio.tags
+        mock_audio.save.assert_called_once()

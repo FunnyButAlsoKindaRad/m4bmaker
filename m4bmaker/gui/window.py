@@ -82,7 +82,7 @@ from m4bmaker.gui.worker import (
     SaveChaptersWorker,
     SplitWorker,
 )
-from m4bmaker.gui.job import job_from_book
+from m4bmaker.gui.job import JobKind, JobStatus, job_from_book
 from m4bmaker.gui.prefs import get as _prefs_get, set as _prefs_set
 from m4bmaker.gui.queue_manager import QueueManager
 from m4bmaker.gui.queue_window import QueueWindow
@@ -137,7 +137,7 @@ def _muted_label(text: str) -> QLabel:
     return lbl
 
 
-# The first tab is relabelled to match the current mode; see _set_mode.
+# Index of the primary Book & Export tab.
 _MODE_TAB_INDEX = 0
 
 
@@ -151,10 +151,9 @@ class MainWindow(QMainWindow):
         self._dark_mode = False
 
         self._book: Optional[Book] = None
-        self._mode: str = "build"  # "build" or "edit"
         self._m4b_total_duration: float = 0.0
         self._chapter_durations: list[float] = []
-        self._chapters_merged: bool = False
+        self._chapters_diverged: bool = False
         self._load_worker: Optional[LoadWorker] = None
         self._m4b_load_worker: Optional[LoadM4bWorker] = None
         self._convert_worker: Optional[ConvertWorker] = None
@@ -341,7 +340,17 @@ class MainWindow(QMainWindow):
         if hasattr(self, "_chapter_table"):
             self._chapter_table.set_dark_mode(self._dark_mode)
 
-    def _on_job_updated(self, _job_id: object) -> None:
+    def _on_job_updated(self, job_id: object) -> None:
+        if isinstance(job_id, str):
+            job = self._queue_manager.get_job(job_id)
+            if job is not None and job.status == JobStatus.RUNNING and hasattr(self, "_player"):
+                # Release player if a running job targets the currently loaded file.
+                try:
+                    loaded = self._player._player.source().toLocalFile()
+                    if loaded and Path(loaded).resolve() == job.output_path.resolve():
+                        self._player.release()
+                except Exception:  # noqa: BLE001
+                    pass
         self._update_controls()
 
     def _new_window(self) -> None:
@@ -560,7 +569,7 @@ class MainWindow(QMainWindow):
         badge_row = QHBoxLayout()
         badge_row.setContentsMargins(4, 0, 4, 0)
         badge_row.addStretch()
-        self._mode_badge = QLabel("Build")
+        self._mode_badge = QLabel("Ready")
         self._mode_badge.setObjectName("modeBadge")
         badge_row.addWidget(self._mode_badge)
         layout.addLayout(badge_row)
@@ -571,7 +580,7 @@ class MainWindow(QMainWindow):
 
     def _build_tabs(self) -> QTabWidget:
         self._tabs = QTabWidget()
-        self._tabs.addTab(self._build_build_tab(), "Build")  # _MODE_TAB_INDEX
+        self._tabs.addTab(self._build_build_tab(), "Book & Export")  # _MODE_TAB_INDEX
         self._tabs.addTab(self._build_chapters_tab(), "Chapters")
         return self._tabs
 
@@ -661,8 +670,26 @@ class MainWindow(QMainWindow):
 
     def _build_encoding_tab_content(self) -> QWidget:
         w = QWidget()
-        layout = QHBoxLayout(w)
-        layout.setContentsMargins(12, 12, 12, 12)
+        outer = QVBoxLayout(w)
+        outer.setContentsMargins(12, 12, 12, 12)
+        outer.setSpacing(8)
+
+        mode_row = QHBoxLayout()
+        mode_row.setSpacing(10)
+        self._reencode_check = QCheckBox("Re-encode audio (change bitrate, channels, or loudness)")
+        self._reencode_check.setChecked(False)
+        self._reencode_check.setVisible(False)
+        self._reencode_check.toggled.connect(lambda _: self._update_controls())
+        mode_row.addWidget(self._reencode_check)
+        self._lossless_hint = _muted_label(
+            "Stream copy keeps original M4B audio untouched (~1–2 sec, zero quality loss)."
+        )
+        self._lossless_hint.setVisible(False)
+        mode_row.addWidget(self._lossless_hint)
+        mode_row.addStretch()
+        outer.addLayout(mode_row)
+
+        layout = QHBoxLayout()
         layout.setSpacing(14)
 
         layout.addWidget(_muted_label("Bitrate"))
@@ -692,6 +719,7 @@ class MainWindow(QMainWindow):
         layout.addWidget(self._faststart_check)
 
         layout.addStretch()
+        outer.addLayout(layout)
         return w
 
     def _build_encoding_section(self) -> None:  # kept for compat; unused
@@ -705,6 +733,9 @@ class MainWindow(QMainWindow):
 
         self._out_group = QButtonGroup(self)
 
+        self._out_overwrite = QRadioButton("Overwrite original file (.m4b)")
+        self._out_overwrite.setVisible(False)
+        self._out_overwrite.setEnabled(False)
         self._out_nested = QRadioButton()  # label set dynamically
         self._out_flat = QRadioButton()  # label set dynamically
         self._out_custom = QRadioButton("Custom")
@@ -712,7 +743,9 @@ class MainWindow(QMainWindow):
         self._out_group.addButton(self._out_nested, 0)
         self._out_group.addButton(self._out_flat, 1)
         self._out_group.addButton(self._out_custom, 2)
+        self._out_group.addButton(self._out_overwrite, 3)
 
+        layout.addWidget(self._out_overwrite)
         layout.addWidget(self._out_nested)
         layout.addWidget(self._out_flat)
 
@@ -732,7 +765,7 @@ class MainWindow(QMainWindow):
 
         self._out_custom.toggled.connect(self._custom_path_edit.setEnabled)
         self._out_custom.toggled.connect(self._custom_browse_btn.setEnabled)
-        self._out_group.buttonClicked.connect(lambda _: self._update_output_preview())
+        self._out_group.buttonClicked.connect(self._on_output_option_changed)
 
         self._update_output_preview()
         return w
@@ -755,7 +788,7 @@ class MainWindow(QMainWindow):
         self._chapter_table.itemSelectionChanged.connect(self._update_chapter_buttons)
         layout.addWidget(self._chapter_table, stretch=1)
 
-        # Move / Remove toolbar (build mode only)
+        # Chapter toolbar (reorder / time / add / merge / remove / smart align)
         ch_tools_row = QHBoxLayout()
         ch_tools_row.setContentsMargins(0, 0, 0, 0)
         ch_tools_row.setSpacing(4)
@@ -782,7 +815,7 @@ class MainWindow(QMainWindow):
         self._ch_add_btn = QPushButton("Add Chapter")
         self._ch_add_btn.setToolTip(
             "Add a new chapter marker at the current playback position\n"
-            "(edit mode only — scrub the player, then click)"
+            "(scrub the player inside a chapter, then click)"
         )
         self._ch_add_btn.setEnabled(False)
         self._ch_add_btn.setVisible(False)
@@ -797,10 +830,8 @@ class MainWindow(QMainWindow):
         self._ch_merge_btn.setEnabled(False)
         self._ch_merge_btn.clicked.connect(self._on_chapter_merge)
         ch_tools_row.addWidget(self._ch_merge_btn)
-        self._ch_remove_btn = QPushButton("Remove File")
-        self._ch_remove_btn.setToolTip(
-            "Remove selected file from book (build mode only)"
-        )
+        self._ch_remove_btn = QPushButton("Remove")
+        self._ch_remove_btn.setToolTip("Remove selected track or chapter marker")
         self._ch_remove_btn.setEnabled(False)
         self._ch_remove_btn.clicked.connect(self._on_chapter_remove)
         ch_tools_row.addWidget(self._ch_remove_btn)
@@ -1017,6 +1048,42 @@ class MainWindow(QMainWindow):
 
         super().closeEvent(event)
 
+    @property
+    def _is_single_m4b(self) -> bool:
+        return (
+            self._book is not None
+            and len(self._book.files) == 1
+            and self._book.files[0].suffix.lower() == ".m4b"
+        )
+
+    @property
+    def _is_lossless_copy(self) -> bool:
+        return self._is_single_m4b and not self._reencode_check.isChecked()
+
+    @property
+    def _is_1to1_files(self) -> bool:
+        return (
+            self._book is not None
+            and len(self._book.files) > 1
+            and not self._chapters_diverged
+        )
+
+    def _on_output_option_changed(self, _btn: object = None) -> None:
+        self._update_output_preview()
+        self._update_controls()
+
+    def _update_badge(self) -> None:
+        if self._book is None:
+            self._mode_badge.setText("Ready")
+        elif self._is_single_m4b and not self._reencode_check.isChecked():
+            self._mode_badge.setText("M4B · Lossless")
+        elif self._is_single_m4b:
+            self._mode_badge.setText("M4B · Re-encode")
+        elif len(self._book.files) == 1:
+            self._mode_badge.setText("Audio · Encode")
+        else:
+            self._mode_badge.setText("Folder · Encode")
+
     def _update_controls(self) -> None:
         has_book = self._book is not None
         busy = self._convert_worker is not None and self._convert_worker.isRunning()
@@ -1028,6 +1095,26 @@ class MainWindow(QMainWindow):
         # other while it is active.
         direct_busy = busy or save_busy or split_busy
 
+        is_m4b = self._is_single_m4b
+        lossless = self._is_lossless_copy
+        can_split = has_book and self._book is not None and len(self._book.files) == 1
+
+        # Encoding tab controls: allow toggling Re-encode for .m4b sources
+        self._reencode_check.setVisible(is_m4b)
+        self._lossless_hint.setVisible(lossless)
+        encode_params_enabled = not lossless
+        self._bitrate_combo.setEnabled(encode_params_enabled)
+        self._mono_radio.setEnabled(encode_params_enabled)
+        self._stereo_radio.setEnabled(encode_params_enabled)
+        self._loudnorm_check.setEnabled(encode_params_enabled)
+        self._faststart_check.setEnabled(True)
+
+        # Output tab controls: Overwrite original is only valid for single .m4b
+        self._out_overwrite.setVisible(is_m4b)
+        self._out_overwrite.setEnabled(is_m4b)
+        if not is_m4b and self._out_overwrite.isChecked():
+            self._out_nested.setChecked(True)
+
         # While a direct convert is running, the Convert button is a live Cancel
         # control — leave it enabled and labelled by _on_convert wiring.
         if self._convert_running:
@@ -1036,26 +1123,27 @@ class MainWindow(QMainWindow):
             self._convert_btn.setEnabled(
                 has_book and not direct_busy and not queue_busy
             )
-        self._add_to_queue_btn.setEnabled(
-            has_book and self._mode == "build" and not direct_busy
-        )
-        self._split_btn.setVisible(self._mode == "edit")
+        self._add_to_queue_btn.setEnabled(has_book and not direct_busy)
+        self._split_btn.setVisible(can_split)
         self._split_btn.setEnabled(
-            has_book and not split_busy and not save_busy and not queue_busy
+            can_split and not split_busy and not save_busy and not queue_busy
         )
         self._tabs.setTabEnabled(1, has_book)
-        if self._convert_running:
-            # Keep the Cancel label the running convert set.
-            self._build_encoding_section_visibility(True)
-        elif self._mode == "edit":
-            self._convert_btn.setText("Save Chapter Edits")
-            self._build_encoding_section_visibility(False)
-        else:
-            self._convert_btn.setText("Convert to M4B")
-            self._build_encoding_section_visibility(True)
+        self._settings_tabs.setVisible(True)
+        if not self._convert_running:
+            if lossless:
+                btn_lbl = (
+                    "Save M4B (Lossless)"
+                    if self._out_overwrite.isChecked()
+                    else "Export M4B (Lossless)"
+                )
+                self._convert_btn.setText(btn_lbl)
+            else:
+                self._convert_btn.setText("Convert to M4B")
+        self._update_badge()
         self._update_chapter_buttons()
 
-    def _build_encoding_section_visibility(self, visible: bool) -> None:
+    def _build_encoding_section_visibility(self, visible: bool) -> None:  # kept for compat
         self._settings_tabs.setVisible(visible)
 
     def _update_output_preview(self) -> None:
@@ -1063,8 +1151,20 @@ class MainWindow(QMainWindow):
         title = self._title_edit.text().strip() or "Title"
         self._out_nested.setText(f"…/{author}/{title}/{title}.m4b")
         self._out_flat.setText(f"…/{author} – {title}.m4b")
+        if self._is_single_m4b and self._book is not None:
+            self._out_overwrite.setText(
+                f"Overwrite original ({self._book.files[0].name})"
+            )
+        else:
+            self._out_overwrite.setText("Overwrite original file (.m4b)")
 
     def _computed_output_path(self) -> Optional[Path]:
+        choice = self._out_group.checkedId()
+        if choice == 3:
+            if self._is_single_m4b and self._book is not None:
+                return Path(self._book.files[0])
+            return None
+
         folder = self._folder_zone.path()
         # M9: tag-prefilled title/author text can contain path separators,
         # "..", or Windows-reserved characters — sanitize before they become
@@ -1081,7 +1181,6 @@ class MainWindow(QMainWindow):
         )
         base = folder.parent if folder else Path.home()
 
-        choice = self._out_group.checkedId()
         if choice == 0:
             return base / author / title / f"{title}.m4b"
         if choice == 1:
@@ -1092,6 +1191,8 @@ class MainWindow(QMainWindow):
 
     def _apply_book_to_ui(self, book: Book) -> None:
         self._book = book
+        if book.total_duration > 0:
+            self._m4b_total_duration = float(book.total_duration)
         self._title_edit.setText(book.metadata.title)
         self._author_edit.setText(book.metadata.author)
         self._narrator_edit.setText(book.metadata.narrator)
@@ -1099,7 +1200,24 @@ class MainWindow(QMainWindow):
         self._cover_widget.set_cover(book.cover)
         self._chapter_table.populate(book.chapters)
         self._chapter_durations = self._derive_durations(book)
-        self._chapters_merged = False
+        self._chapters_diverged = bool(
+            book.prefs.get("chapters_diverged", False)
+        ) if hasattr(book, "prefs") and isinstance(book.prefs, dict) else False
+
+        is_m4b = self._is_single_m4b
+        self._reencode_check.blockSignals(True)
+        self._reencode_check.setChecked(
+            bool(book.prefs.get("reencode", False))
+            if (is_m4b and hasattr(book, "prefs") and isinstance(book.prefs, dict))
+            else False
+        )
+        self._reencode_check.blockSignals(False)
+
+        if is_m4b:
+            self._out_overwrite.setChecked(True)
+        elif self._out_overwrite.isChecked():
+            self._out_nested.setChecked(True)
+
         self._update_output_preview()
         if hasattr(book, "prefs") and book.prefs:
             if "bitrate" in book.prefs:
@@ -1210,9 +1328,12 @@ class MainWindow(QMainWindow):
     def _collect_job(self):
         """Snapshot current GUI state as a Job for the queue."""
         book = self._collect_book_edits()
+        if book.total_duration <= 0 and self._m4b_total_duration > 0:
+            book.total_duration = self._m4b_total_duration
         out = self._computed_output_path()
         if out is None:
             return None
+        kind = JobKind.LOSSLESS_SAVE if self._is_lossless_copy else JobKind.ENCODE
         return job_from_book(
             book,
             out,
@@ -1221,6 +1342,7 @@ class MainWindow(QMainWindow):
             loudnorm=self._loudnorm_check.isChecked(),
             faststart=self._faststart_check.isChecked(),
             sample_rate=self._preflight_sample_rate,
+            kind=kind,
         )
 
     def _on_add_to_queue(self) -> None:
@@ -1277,39 +1399,29 @@ class MainWindow(QMainWindow):
             target_m4b = p
         elif p.is_dir():
             from m4bmaker.scanner import scan_audio_files
-            audio_files = scan_audio_files(p)
-            if len(audio_files) == 1 and audio_files[0].suffix.lower() == ".m4b":
-                target_m4b = audio_files[0]
+
+            try:
+                audio_files = scan_audio_files(p)
+                if len(audio_files) == 1 and audio_files[0].suffix.lower() == ".m4b":
+                    target_m4b = audio_files[0]
+            except Exception:
+                audio_files = []
 
         if target_m4b is not None:
-            self._set_mode("edit")
+            self._mode_badge.setText("Loading M4B…")
             self._m4b_load_worker = LoadM4bWorker(target_m4b)
             self._m4b_load_worker.generation = generation
             self._m4b_load_worker.result_ready.connect(self._on_m4b_loaded)
             self._m4b_load_worker.error.connect(self._on_load_error)
             self._m4b_load_worker.start()
         else:
-            self._set_mode("build")
+            self._mode_badge.setText("Scanning…")
             source = [p] if p.is_file() else p
             self._load_worker = LoadWorker(source)
             self._load_worker.generation = generation
             self._load_worker.result_ready.connect(self._on_load_finished)
             self._load_worker.error.connect(self._on_load_error)
             self._load_worker.start()
-
-    def _set_mode(self, mode: str) -> None:
-        """Switch between build and edit mode, moving every label with it.
-
-        The badge and the first tab both name the mode. They used to be set
-        independently, and the tab was simply never updated — opening an M4B
-        left it reading "Build" while the badge beside it said "Edit" (#13).
-        Routing both through here means the next mode-dependent label cannot
-        drift the same way.
-        """
-        self._mode = mode
-        label = "Edit" if mode == "edit" else "Build"
-        self._mode_badge.setText(label)
-        self._tabs.setTabText(_MODE_TAB_INDEX, label)
 
     def _sender_generation(self, generation: int) -> int:
         """Resolve the scan generation for a load-worker slot.
@@ -1357,22 +1469,34 @@ class MainWindow(QMainWindow):
         self._narrator_edit.clear()
         self._genre_edit.clear()
         self._cover_widget.set_cover(None)
-        
+
         self._bitrate_combo.setCurrentIndex(3)
-        self._stereo_radio.setChecked(True)
+        self._mono_radio.setChecked(True)
         self._loudnorm_check.setChecked(False)
         self._faststart_check.setChecked(False)
+        self._reencode_check.setChecked(False)
+        self._out_nested.setChecked(True)
 
         self._preflight_sample_rate = None
         self._book = None
-        self._set_mode("build")
+        self._m4b_total_duration = 0.0
+        self._chapters_diverged = False
         self._analysis_label.setText("No analysis yet.")
         self._chapter_table.populate([])
         self._chapter_durations = []
         self._player.stop()
         self._progress_bar.setVisible(False)
         self._set_status("")
+        self._update_output_preview()
         self._update_controls()
+
+    def _start_preflight(self, files: list[Path]) -> None:
+        if not files:
+            return
+        self._preflight_worker = PreflightWorker(files)
+        self._preflight_worker.result_ready.connect(self._on_preflight_finished)
+        self._preflight_worker.error.connect(self._on_preflight_error)
+        self._preflight_worker.start()
 
     def _on_load_finished(self, book: Book, generation: int = -1) -> None:
         # H5: ignore results from a superseded scan.  ``generation == -1``
@@ -1386,10 +1510,7 @@ class MainWindow(QMainWindow):
         self._apply_book_to_ui(book)
         self._warmup_stt_model_background()
         # Start preflight analysis in the background
-        self._preflight_worker = PreflightWorker(book.files)
-        self._preflight_worker.result_ready.connect(self._on_preflight_finished)
-        self._preflight_worker.error.connect(self._on_preflight_error)
-        self._preflight_worker.start()
+        self._start_preflight(book.files)
 
     def _on_m4b_loaded(self, payload: object, generation: int = -1) -> None:
         # H5: ignore results from a superseded scan (see _sender_generation).
@@ -1418,6 +1539,7 @@ class MainWindow(QMainWindow):
         self._progress_bar.setVisible(False)
         self._apply_book_to_ui(book)
         self._warmup_stt_model_background()
+        self._start_preflight(book.files)
 
     def _on_preflight_error(self, msg: str) -> None:
         """M2: surface preflight probe failures in the Analysis panel."""
@@ -1464,6 +1586,78 @@ class MainWindow(QMainWindow):
             else:
                 self._mono_radio.setChecked(True)
 
+    def _global_time_to_file_and_offset(
+        self, time_s: float, ch: Optional[Chapter] = None
+    ) -> tuple[Optional[Path], int, Optional[float]]:
+        """Map a global timeline position (seconds) to ``(source_file, offset_ms, file_dur)``."""
+        if self._book is None:
+            return (None, 0, None)
+        if len(self._book.files) == 1:
+            src = (
+                ch.source_file
+                if (ch and ch.source_file and Path(ch.source_file).is_file())
+                else (
+                    self._book.files[0]
+                    if Path(self._book.files[0]).is_file()
+                    else self._folder_zone.path()
+                )
+            )
+            dur = self._m4b_total_duration or self._book.total_duration
+            return (src, int(time_s * 1000), dur)
+
+        if self._is_1to1_files and ch is not None and ch.source_file is not None:
+            idx = (
+                self._book.files.index(ch.source_file)
+                if ch.source_file in self._book.files
+                else -1
+            )
+            f_dur = (
+                self._book.file_durations[idx]
+                if 0 <= idx < len(self._book.file_durations)
+                else None
+            )
+            return (ch.source_file, 0, f_dur)
+
+        if self._book.file_durations:
+            cursor = 0.0
+            for i, dur in enumerate(self._book.file_durations):
+                if cursor + dur > time_s or i == len(self._book.file_durations) - 1:
+                    return (
+                        self._book.files[i],
+                        max(0, int((time_s - cursor) * 1000)),
+                        dur,
+                    )
+                cursor += dur
+
+        if ch is not None and ch.source_file is not None:
+            return (ch.source_file, 0, None)
+        return (self._book.files[0], int(time_s * 1000), self._book.total_duration)
+
+    def _player_global_position_ms(self, row_hint: Optional[int] = None) -> int:
+        """Return the player's current position mapped to the global book timeline."""
+        ms = self._player.current_position_ms
+        if self._book is None or len(self._book.files) <= 1:
+            return ms
+
+        current_src = ""
+        try:
+            current_src = self._player._player.source().toLocalFile()
+        except Exception:  # noqa: BLE001
+            current_src = ""
+
+        if isinstance(current_src, str) and current_src:
+            cursor = 0.0
+            for i, f in enumerate(self._book.files):
+                if Path(f).resolve() == Path(current_src).resolve():
+                    return ms + int(cursor * 1000)
+                if i < len(self._book.file_durations):
+                    cursor += self._book.file_durations[i]
+
+        row = self._chapter_table.currentRow() if row_hint is None else row_hint
+        if 0 <= row < len(self._book.chapters) and self._book.chapters[row].source_file is not None:
+            return ms + int(self._book.chapters[row].start_time * 1000)
+        return ms
+
     def _on_chapter_selected(
         self, row: int, _col: int, _prev_row: int, _prev_col: int
     ) -> None:
@@ -1477,37 +1671,11 @@ class MainWindow(QMainWindow):
             self._ch_next_btn.setEnabled(False)
             return
         self._insert_time_btn.setEnabled(True)
-        self._ch_add_btn.setEnabled(self._mode == "edit")
+        self._ch_add_btn.setEnabled(True)
         self._ch_prev_btn.setEnabled(row > 0)
         self._ch_next_btn.setEnabled(row < n - 1)
         ch = self._book.chapters[row]
-        # In edit mode the source is the single .m4b, so ch.start_time is the
-        # correct seek position within that file.  In build mode each chapter is
-        # its own source file, so we always seek to the beginning of that file.
-        src = None
-        start_ms = 0
-        if self._mode == "edit":
-            start_ms = int(ch.start_time * 1000)
-            src = (
-                ch.source_file
-                if (ch.source_file and Path(ch.source_file).is_file())
-                else (self._book.files[0] if (self._book and self._book.files and Path(self._book.files[0]).is_file()) else self._folder_zone.path())
-            )
-        else:
-            if ch.source_file is not None:
-                src = ch.source_file
-                start_ms = 0
-            else:
-                # Build mode with no source file mapped yet (Audible imported chapters)
-                # Find which mp3 file this global start_time falls into
-                if self._book and self._book.file_durations:
-                    cursor = 0.0
-                    for i, dur in enumerate(self._book.file_durations):
-                        if cursor + dur > ch.start_time or i == len(self._book.file_durations) - 1:
-                            src = self._book.files[i]
-                            start_ms = int((ch.start_time - cursor) * 1000)
-                            break
-                        cursor += dur
+        src, start_ms, _ = self._global_time_to_file_and_offset(ch.start_time, ch=ch)
         if src is not None:
             if self._player.is_playing:
                 # Already playing — seek to the new chapter without restarting
@@ -1523,38 +1691,22 @@ class MainWindow(QMainWindow):
         if row < 0:
             return
         ch = self._book.chapters[row]
-        
-        # Calculate global player position
-        ms = self._player.current_position_ms
-        if self._mode == "build" and ch.source_file is None:
-            # Reconstruct global player time based on which file is playing
-            current_src = self._player._player.source().toLocalFile()
-            cursor = 0.0
-            for i, f in enumerate(self._book.files):
-                if current_src and Path(f).resolve() == Path(current_src).resolve():
-                    ms += int(cursor * 1000)
-                    break
-                if i < len(self._book.file_durations):
-                    cursor += self._book.file_durations[i]
-        elif self._mode == "build":
-            # 1:1 mapping
-            if row < len(self._book.chapters):
-                ms += int(ch.start_time * 1000)
-                
+
+        ms = self._player_global_position_ms(row_hint=row)
         # Offset is difference between player global ms and chapter original global ms
         diff_s = (ms / 1000.0) - ch.start_time
         if diff_s == 0:
             return
-            
+
         self._offset_spin.setValue(diff_s)
         self._on_shift_chapters()
 
     def _on_playback_progress(self, local_ms: int) -> None:
         if self._book is None or not self._book.chapters:
             return
-            
+
         ms = local_ms
-        if self._mode == "build":
+        if len(self._book.files) > 1:
             current_src = self._player._player.source().toLocalFile()
             cursor = 0.0
             for i, f in enumerate(self._book.files):
@@ -1570,7 +1722,7 @@ class MainWindow(QMainWindow):
                 current_chapter_index = i
             else:
                 break
-                
+
         self._chapter_table.highlight_playing_chapter(current_chapter_index)
 
     def _on_chapter_double_clicked(self, row: int, col: int) -> None:
@@ -1581,35 +1733,16 @@ class MainWindow(QMainWindow):
                 self._player._toggle_play()
 
     def _on_insert_time(self) -> None:
-        """Set the selected chapter's start time to the current player position.
-
-        In edit mode the player loads the single .m4b so positions are
-        already global.  In build mode each chapter has its own source
-        file, so the player position is file-local; we add the
-        cumulative offset of that file to get the global chapter time.
-        """
+        """Set the selected chapter's start time to the current player position."""
         row = self._chapter_table.currentRow()
         if row < 0 or self._book is None:
             return
-        ms = self._player.current_position_ms
-        if self._mode == "build" and row < len(self._book.chapters):
-            ch = self._book.chapters[row]
-            if ch.source_file is None:
-                current_src = self._player._player.source().toLocalFile()
-                cursor = 0.0
-                for i, f in enumerate(self._book.files):
-                    if current_src and Path(f).resolve() == Path(current_src).resolve():
-                        ms += int(cursor * 1000)
-                        break
-                    if i < len(self._book.file_durations):
-                        cursor += self._book.file_durations[i]
-            else:
-                ms += int(ch.start_time * 1000)
+        ms = self._player_global_position_ms(row_hint=row)
         self._chapter_table.set_chapter_time(row, ms)
 
     def _on_add_chapter(self) -> None:
-        """Split the selected chapter at the current playback position (edit mode only)."""
-        if self._book is None or self._mode != "edit":
+        """Split the selected chapter at the current playback position."""
+        if self._book is None:
             return
         row = self._chapter_table.currentRow()
         if row < 0 or row >= len(self._book.chapters):
@@ -1619,7 +1752,7 @@ class MainWindow(QMainWindow):
         self._sync_titles_from_table()
         self._sync_times_from_table()
 
-        pos_ms = self._player.current_position_ms
+        pos_ms = self._player_global_position_ms(row_hint=row)
         pos_s = pos_ms / 1000.0
 
         chapter_start = self._book.chapters[row].start_time
@@ -1651,9 +1784,13 @@ class MainWindow(QMainWindow):
         )
         self._book.chapters.insert(row + 1, new_ch)
 
+        if len(self._book.files) > 1:
+            self._chapters_diverged = True
+
         self._reindex_chapters()
         self._chapter_table.populate(self._book.chapters)
         self._chapter_table.setCurrentCell(row + 1, ChapterTable.COL_TITLE)
+        self._update_chapter_buttons()
         self._set_status(
             f"{len(self._book.files)} file(s) \u00b7 {len(self._book.chapters)} chapter(s)."
         )
@@ -1723,43 +1860,35 @@ class MainWindow(QMainWindow):
         self._chapter_durations = self._derive_durations(self._book)
 
     def _update_chapter_buttons(self) -> None:
-        """Show/enable chapter toolbar buttons based on mode, merge, selection."""
+        """Show/enable chapter toolbar buttons based on timeline structure and selection."""
         if not hasattr(self, "_ch_up_btn"):
             return
         has_book = self._book is not None
-        in_edit = has_book and self._mode == "edit"
-        in_build = has_book and self._mode == "build"
-        # After a merge in build mode files/chapters diverge — hide file-reorder ops.
-        build_merged = in_build and self._chapters_merged
-        # Move-up/move-down reorder time slices, which is physically meaningless
-        # within a single .m4b — edit mode never shows reorder controls.
-        show_reorder = in_build and not build_merged
-        # Remove stays available in both modes; it merges the span in edit mode
-        # rather than reordering anything (see _remove_chapters_edit_mode).
-        show_remove = has_book and not build_merged
-        self._ch_up_btn.setVisible(show_reorder)
-        self._ch_down_btn.setVisible(show_reorder)
-        self._ch_remove_btn.setVisible(show_remove)
+        is_1to1 = self._is_1to1_files
+        self._ch_up_btn.setVisible(is_1to1)
+        self._ch_down_btn.setVisible(is_1to1)
+        self._ch_remove_btn.setVisible(has_book)
         self._ch_merge_btn.setVisible(has_book)
-        self._ch_add_btn.setVisible(in_edit)
+        self._ch_add_btn.setVisible(has_book)
         if hasattr(self, "_smart_align_btn"):
             self._smart_align_btn.setEnabled(
                 has_book and bool(self._book and self._book.chapters) and not getattr(self, "_align_busy", False)
             )
         if not has_book:
             self._ch_merge_btn.setEnabled(False)
+            self._ch_add_btn.setEnabled(False)
             return
-        # Remove button label is context-sensitive
+        # Remove button label reflects whether removal drops a track file or a marker
         selected = sorted(
             {idx.row() for idx in self._chapter_table.selectionModel().selectedRows()}
         )
         sel_count = len(selected)
-        if in_edit:
+        if not is_1to1:
             label = (
                 f"Remove {sel_count} Chapters" if sel_count > 1 else "Remove Chapter"
             )
             self._ch_remove_btn.setText(label)
-            self._ch_remove_btn.setToolTip("Remove selected chapter marker(s)")
+            self._ch_remove_btn.setToolTip("Remove selected chapter marker(s) without modifying audio files")
         else:
             label = f"Remove {sel_count} Files" if sel_count > 1 else "Remove File"
             self._ch_remove_btn.setText(label)
@@ -1767,14 +1896,13 @@ class MainWindow(QMainWindow):
                 "Remove selected file(s) from book\n"
                 "Shift-click or Ctrl-click to select multiple."
             )
-        if show_reorder:
+        if is_1to1:
             row = self._chapter_table.currentRow()
             n = self._chapter_table.rowCount()
             self._ch_up_btn.setEnabled(row > 0)
             self._ch_down_btn.setEnabled(0 <= row < n - 1)
-        if show_remove:
-            n = self._chapter_table.rowCount()
-            self._ch_remove_btn.setEnabled(sel_count > 0 and sel_count < n)
+        n = self._chapter_table.rowCount()
+        self._ch_remove_btn.setEnabled(sel_count > 0 and sel_count < n)
         # Enable Merge when 2+ consecutive rows are selected
         is_consecutive = len(selected) >= 2 and selected == list(
             range(selected[0], selected[-1] + 1)
@@ -1782,10 +1910,7 @@ class MainWindow(QMainWindow):
         self._ch_merge_btn.setEnabled(is_consecutive)
 
     def _on_chapter_move_up(self) -> None:
-        # Reordering time slices within a single .m4b is physically
-        # meaningless (edit mode) — the toolbar hides these buttons, but
-        # guard the handler too since it may be reached via other paths.
-        if self._mode != "build":
+        if not self._is_1to1_files:
             return
         row = self._chapter_table.currentRow()
         if row <= 0 or self._book is None:
@@ -1809,7 +1934,7 @@ class MainWindow(QMainWindow):
         self._chapter_table.setCurrentCell(i - 1, ChapterTable.COL_TITLE)
 
     def _on_chapter_move_down(self) -> None:
-        if self._mode != "build":
+        if not self._is_1to1_files:
             return
         if self._book is None:
             return
@@ -1841,22 +1966,22 @@ class MainWindow(QMainWindow):
         offset = self._offset_spin.value()
         if offset == 0.0:
             return
-        
+
         selected_rows = {idx.row() for idx in self._chapter_table.selectionModel().selectedRows()}
         if not selected_rows:
             self._set_status("Please select one or more chapters to shift.")
             return
-            
+
         self._sync_titles_from_table()
         self._sync_times_from_table()
-        
+
         for row in selected_rows:
             if row < len(self._book.chapters):
                 ch = self._book.chapters[row]
                 ch.start_time = max(0.0, ch.start_time + offset)
-                
+
         self._chapter_table.populate(self._book.chapters)
-        
+
         # Reselect the shifted rows
         self._chapter_table.clearSelection()
         for row in selected_rows:
@@ -1864,8 +1989,9 @@ class MainWindow(QMainWindow):
                 item = self._chapter_table.item(row, col)
                 if item:
                     item.setSelected(True)
-            
-        self._chapters_merged = True
+
+        if len(self._book.files) > 1:
+            self._chapters_diverged = True
         self._update_chapter_buttons()
 
     def _on_chapter_remove(self) -> None:
@@ -1880,14 +2006,15 @@ class MainWindow(QMainWindow):
         if len(selected) >= self._chapter_table.rowCount():
             return
         self._sync_titles_from_table()
-        if self._mode == "edit":
-            self._remove_chapters_edit_mode(selected)
-        else:
+        if self._is_1to1_files:
             self._remove_chapters_build_mode(selected)
+        else:
+            self._remove_chapters_edit_mode(selected)
         self._chapter_table.populate(self._book.chapters)
         new_row = min(selected[0], self._chapter_table.rowCount() - 1)
         if new_row >= 0:
             self._chapter_table.setCurrentCell(new_row, ChapterTable.COL_TITLE)
+        self._update_chapter_buttons()
         self._set_status(
             f"{len(self._book.files)} file(s) · {len(self._book.chapters)} chapter(s)."
         )
@@ -1965,8 +2092,8 @@ class MainWindow(QMainWindow):
         self._chapter_table.populate(self._book.chapters)
         self._chapter_table.setCurrentCell(first, ChapterTable.COL_TITLE)
 
-        if self._mode == "build":
-            self._chapters_merged = True
+        if len(self._book.files) > 1:
+            self._chapters_diverged = True
         self._update_chapter_buttons()
         self._set_status(
             f"{len(self._book.files)} file(s) · {len(self._book.chapters)} chapter(s)."
@@ -2017,7 +2144,9 @@ class MainWindow(QMainWindow):
             if chapters:
                 self._book.chapters = chapters
                 self._chapter_table.populate(chapters)
-                self._chapters_merged = True
+                self._chapter_durations = self._derive_durations(self._book)
+                if len(self._book.files) > 1:
+                    self._chapters_diverged = True
                 self._update_chapter_buttons()
             if cover:
                 self._on_cover_changed(cover)
@@ -2048,10 +2177,6 @@ class MainWindow(QMainWindow):
         if not self._book:
             return
 
-        if self._mode == "edit":
-            self._do_save_chapters()
-            return
-
         out = self._computed_output_path()
         if not out:
             QMessageBox.warning(
@@ -2061,7 +2186,19 @@ class MainWindow(QMainWindow):
             )
             return
 
+        if self._is_lossless_copy:
+            self._do_save_chapters(dest=out)
+            return
+
         book = self._collect_book_edits()
+        # If re-encoding an M4B in place, release the player so Windows file locking doesn't fail os.replace.
+        try:
+            loaded = self._player._player.source().toLocalFile()
+            if loaded and Path(loaded).resolve() == out.resolve():
+                self._player.release()
+        except Exception:  # noqa: BLE001
+            pass
+
         self._progress_bar.setVisible(True)
         self._progress_bar.setRange(0, 100)
         self._progress_bar.setValue(0)
@@ -2073,6 +2210,8 @@ class MainWindow(QMainWindow):
             output_path=out,
             bitrate=self._bitrate_combo.currentText(),
             stereo=self._stereo_radio.isChecked(),
+            loudnorm=self._loudnorm_check.isChecked(),
+            faststart=self._faststart_check.isChecked(),
             sample_rate=self._preflight_sample_rate,
         )
         self._convert_worker.progress.connect(self._on_progress)
@@ -2085,7 +2224,7 @@ class MainWindow(QMainWindow):
         self._convert_btn.setText("Cancel")
         self._convert_btn.setEnabled(True)
 
-    def _do_save_chapters(self) -> None:
+    def _do_save_chapters(self, dest: Optional[Path] = None) -> None:
         source = (
             self._book.files[0]
             if (self._book and self._book.files and Path(self._book.files[0]).is_file())
@@ -2093,6 +2232,7 @@ class MainWindow(QMainWindow):
         )
         if source is None:
             return
+        target_dest = dest or self._computed_output_path() or source
         chapters = self._gather_chapters_from_table()
         from m4bmaker.models import BookMetadata
 
@@ -2102,22 +2242,30 @@ class MainWindow(QMainWindow):
             narrator=self._narrator_edit.text().strip(),
             genre=self._genre_edit.text().strip(),
         )
+        cover = self._cover_widget.cover_path()
+        faststart = self._faststart_check.isChecked()
         self._progress_bar.setVisible(True)
         self._progress_bar.setRange(0, 0)
-        self._set_status("Saving chapter edits…")
+        self._set_status("Saving M4B (lossless)…")
         self._convert_btn.setEnabled(False)
 
         # M6: the player may still hold the .m4b being rewritten — release
         # it (stop + clear source) before the worker starts, or the save can
         # fail with a sharing violation on Windows.
-        self._player.release()
+        try:
+            if Path(target_dest).resolve() == Path(source).resolve():
+                self._player.release()
+        except Exception:  # noqa: BLE001
+            self._player.release()
 
         self._save_worker = SaveChaptersWorker(
             source=source,
             chapters=chapters,
             total_duration=self._m4b_total_duration,
-            dest=source,  # in-place edit
+            dest=target_dest,
             metadata=metadata,
+            cover=cover,
+            faststart=faststart,
         )
         self._save_worker.result_ready.connect(self._on_save_finished)
         self._save_worker.error.connect(self._on_convert_error)
@@ -2184,6 +2332,8 @@ class MainWindow(QMainWindow):
             "loudnorm": self._loudnorm_check.isChecked(),
             "faststart": self._faststart_check.isChecked(),
             "mono": self._mono_radio.isChecked(),
+            "reencode": self._reencode_check.isChecked(),
+            "chapters_diverged": self._chapters_diverged,
         }
         
         from m4bmaker.state import save_state
@@ -2363,40 +2513,9 @@ class MainWindow(QMainWindow):
             # Chapter 0 is anchored to 0:00:00 as the lead-in chapter; skip aligning it
             if ch.index == 0 and ch.start_time == 0.0:
                 continue
-            src_file = None
-            file_dur = None
-            if self._mode == "edit":
-                src_file = (
-                    ch.source_file
-                    if (ch.source_file and Path(ch.source_file).is_file())
-                    else (
-                        self._book.files[0]
-                        if (self._book.files and Path(self._book.files[0]).is_file())
-                        else self._folder_zone.path()
-                    )
-                )
-                file_dur = self._m4b_total_duration or self._book.total_duration
-            else:
-                if ch.source_file is not None:
-                    src_file = ch.source_file
-                    idx = (
-                        self._book.files.index(ch.source_file)
-                        if ch.source_file in self._book.files
-                        else -1
-                    )
-                    if idx >= 0 and idx < len(self._book.file_durations):
-                        file_dur = self._book.file_durations[idx]
-                else:
-                    # Map start_time to source file in book.files
-                    if self._book.file_durations:
-                        cursor = 0.0
-                        for i, dur in enumerate(self._book.file_durations):
-                            if cursor + dur > ch.start_time or i == len(self._book.file_durations) - 1:
-                                src_file = self._book.files[i]
-                                file_dur = dur
-                                break
-                            cursor += dur
-
+            src_file, _, file_dur = self._global_time_to_file_and_offset(
+                ch.start_time, ch=ch
+            )
             if src_file is None or not Path(src_file).is_file():
                 continue
 

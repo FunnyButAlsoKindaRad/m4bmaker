@@ -1,16 +1,13 @@
-"""Mode labelling in MainWindow — closes #13.
-
-The mode badge and the first tab both name the current mode. They were set at
-separate call sites and the tab was never updated, so opening an M4B produced
-a window whose badge read "Edit" beside a tab still reading "Build". These
-tests pin both labels to the mode together.
-"""
+"""Unified Book & Export tab and live Source badge labelling."""
 
 from __future__ import annotations
+
+from pathlib import Path
 
 import pytest
 
 from m4bmaker.gui.window import _MODE_TAB_INDEX, MainWindow
+from m4bmaker.models import Book, BookMetadata, Chapter
 
 
 @pytest.fixture
@@ -20,43 +17,58 @@ def window(qapp):
     w.close()
 
 
-def test_starts_in_build_mode(window):
-    assert window._mode == "build"
-    assert window._mode_badge.text() == "Build"
-    assert window._tabs.tabText(_MODE_TAB_INDEX) == "Build"
+def _fake_book(files: list[Path]) -> Book:
+    return Book(
+        files=files,
+        chapters=[Chapter(index=1, start_time=0.0, title="Ch 1", source_file=files[0])],
+        metadata=BookMetadata(title="Test"),
+        total_duration=60.0,
+    )
 
 
-def test_edit_mode_relabels_both_badge_and_tab(window):
-    window._set_mode("edit")
-    assert window._mode == "edit"
-    assert window._mode_badge.text() == "Edit"
-    assert window._tabs.tabText(_MODE_TAB_INDEX) == "Edit"
+def test_starts_in_ready_state(window):
+    assert window._mode_badge.text() == "Ready"
+    assert window._tabs.tabText(_MODE_TAB_INDEX) == "Book & Export"
 
 
-def test_returning_to_build_restores_both_labels(window):
-    window._set_mode("edit")
-    window._set_mode("build")
-    assert window._mode == "build"
-    assert window._mode_badge.text() == "Build"
-    assert window._tabs.tabText(_MODE_TAB_INDEX) == "Build"
+def test_m4b_defaults_to_lossless_and_keeps_static_tab_label(window, tmp_path):
+    m4b = tmp_path / "book.m4b"
+    m4b.write_bytes(b"\x00")
+    window._apply_book_to_ui(_fake_book([m4b]))
+    assert window._mode_badge.text() == "M4B · Lossless"
+    assert window._tabs.tabText(_MODE_TAB_INDEX) == "Book & Export"
 
 
-@pytest.mark.parametrize("mode", ["build", "edit"])
-def test_badge_and_tab_never_disagree(window, mode):
-    """The defect in #13 was precisely these two drifting apart."""
-    window._set_mode(mode)
-    assert window._mode_badge.text() == window._tabs.tabText(_MODE_TAB_INDEX)
+def test_m4b_reencode_toggle_updates_badge(window, tmp_path):
+    m4b = tmp_path / "book.m4b"
+    m4b.write_bytes(b"\x00")
+    window._apply_book_to_ui(_fake_book([m4b]))
+    window._reencode_check.setChecked(True)
+    assert window._mode_badge.text() == "M4B · Re-encode"
+    window._reencode_check.setChecked(False)
+    assert window._mode_badge.text() == "M4B · Lossless"
 
 
-def test_clearing_the_folder_returns_to_build(window):
-    window._set_mode("edit")
+def test_multi_file_folder_shows_folder_encode_badge(window, tmp_path):
+    f1 = tmp_path / "01.mp3"
+    f2 = tmp_path / "02.mp3"
+    f1.write_bytes(b"\x00")
+    f2.write_bytes(b"\x00")
+    window._apply_book_to_ui(_fake_book([f1, f2]))
+    assert window._mode_badge.text() == "Folder · Encode"
+    assert window._tabs.tabText(_MODE_TAB_INDEX) == "Book & Export"
+
+
+def test_clearing_the_folder_returns_to_ready(window, tmp_path):
+    m4b = tmp_path / "book.m4b"
+    m4b.write_bytes(b"\x00")
+    window._apply_book_to_ui(_fake_book([m4b]))
     window._on_folder_cleared()
-    assert window._mode == "build"
-    assert window._mode_badge.text() == "Build"
-    assert window._tabs.tabText(_MODE_TAB_INDEX) == "Build"
+    assert window._mode_badge.text() == "Ready"
+    assert window._tabs.tabText(_MODE_TAB_INDEX) == "Book & Export"
 
 
-def test_mode_tab_index_points_at_the_mode_tab(window):
-    """A reordered tab bar must not silently relabel the wrong tab."""
-    assert window._tabs.tabText(_MODE_TAB_INDEX) in {"Build", "Edit"}
+def test_mode_tab_index_points_at_book_and_export_tab(window):
+    """Tab order stays consistent: Book & Export followed by Chapters."""
+    assert window._tabs.tabText(_MODE_TAB_INDEX) == "Book & Export"
     assert window._tabs.tabText(1) == "Chapters"

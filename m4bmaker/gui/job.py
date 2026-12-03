@@ -25,6 +25,11 @@ class JobStatus(Enum):
     CANCELLED = auto()
 
 
+class JobKind(Enum):
+    ENCODE = auto()         # Full pipeline transcode (run_pipeline)
+    LOSSLESS_SAVE = auto()  # Stream-copy M4B chapter/tag/cover save (save_m4b_chapters)
+
+
 @dataclass
 class Job:
     """Immutable build configuration + mutable runtime state."""
@@ -40,6 +45,7 @@ class Job:
     loudnorm: bool = False
     faststart: bool = False
     sample_rate: int | None = None  # None → let ffmpeg decide
+    kind: JobKind = JobKind.ENCODE
 
     # ── runtime state (mutable) ───────────────────────────────────────────────
     status: JobStatus = JobStatus.QUEUED
@@ -48,6 +54,11 @@ class Job:
     error_message: str = ""
 
     # ── display ───────────────────────────────────────────────────────────────
+    @property
+    def action_label(self) -> str:
+        """Human-readable label describing how this job processes audio."""
+        return "Lossless Save" if self.kind == JobKind.LOSSLESS_SAVE else "Encoding"
+
     @property
     def title(self) -> str:
         """Best display name: metadata title → folder name → output stem."""
@@ -74,6 +85,7 @@ def job_from_book(
     loudnorm: bool = False,
     faststart: bool = False,
     sample_rate: int | None = None,
+    kind: JobKind = JobKind.ENCODE,
 ) -> Job:
     """Create a :class:`Job` from the current GUI book state.
 
@@ -88,4 +100,5 @@ def job_from_book(
         loudnorm=loudnorm,
         faststart=faststart,
         sample_rate=sample_rate,
+        kind=kind,
     )
