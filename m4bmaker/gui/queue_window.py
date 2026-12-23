@@ -22,7 +22,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from m4bmaker.gui.job import Job, JobStatus
+from m4bmaker.gui.job import Job, JobKind, JobStatus
 from m4bmaker.gui.queue_manager import QueueManager
 
 # Column indices
@@ -132,15 +132,27 @@ class QueueWindow(QMainWindow):
                 return row
         return None
 
+    @staticmethod
+    def _status_text(job: Job) -> str:
+        base = _STATUS_LABELS.get(job.status, "")
+        if job.kind == JobKind.LOSSLESS_SAVE and job.status in (
+            JobStatus.QUEUED,
+            JobStatus.RUNNING,
+        ):
+            return f"{base} (Lossless)"
+        return base
+
     def _insert_row(self, job: Job) -> None:
         row = self._table.rowCount()
         self._table.insertRow(row)
 
         title_item = QTableWidgetItem(job.title)
         title_item.setData(Qt.ItemDataRole.UserRole, job.id)
+        if job.kind == JobKind.LOSSLESS_SAVE:
+            title_item.setToolTip("Lossless M4B stream-copy save")
         self._table.setItem(row, _COL_TITLE, title_item)
 
-        status_item = QTableWidgetItem(_STATUS_LABELS.get(job.status, ""))
+        status_item = QTableWidgetItem(self._status_text(job))
         status_item.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
         self._set_error_tooltip(status_item, job)
         self._table.setItem(row, _COL_STATUS, status_item)
@@ -160,7 +172,7 @@ class QueueWindow(QMainWindow):
 
         status_item = self._table.item(row, _COL_STATUS)
         if status_item:
-            status_item.setText(_STATUS_LABELS.get(job.status, ""))
+            status_item.setText(self._status_text(job))
             self._set_error_tooltip(status_item, job)
 
         bar = self._table.cellWidget(row, _COL_PROGRESS)
@@ -201,7 +213,7 @@ class QueueWindow(QMainWindow):
         active = self._qm.active_jobs
         if active:
             self._status_lbl.setText(
-                f"Encoding: {active[0].title}  {active[0].status_message}"
+                f"{active[0].action_label}: {active[0].title}  {active[0].status_message}"
             )
         elif running:
             self._status_lbl.setText("Processing…")

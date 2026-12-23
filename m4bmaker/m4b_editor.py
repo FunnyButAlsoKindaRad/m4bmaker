@@ -7,13 +7,17 @@ without touching the audio stream.
 
 from __future__ import annotations
 
+import io
 import json
+import logging
 import os
 import shutil
 import subprocess
 import tempfile
 from pathlib import Path
 from typing import Any
+
+_log = logging.getLogger(__name__)
 
 from m4bmaker.chapters import write_ffmetadata
 from m4bmaker.errors import M4BError
@@ -84,6 +88,36 @@ def _write_narrator_atom(dest: Path, narrator: str) -> None:
     audio.save()
 
 
+def _write_cover_atom(dest: Path, cover: Path) -> None:
+    """Embed *cover* into the Apple ``covr`` atom via mutagen.
+
+    Supports JPEG and PNG directly; other image formats (e.g. WebP) are
+    converted to JPEG in memory via Pillow when available.
+    """
+    from mutagen.mp4 import MP4, MP4Cover
+
+    ext = cover.suffix.lower()
+    raw = cover.read_bytes()
+    if ext == ".png":
+        fmt = MP4Cover.FORMAT_PNG
+    elif ext in {".jpg", ".jpeg"}:
+        fmt = MP4Cover.FORMAT_JPEG
+    else:
+        from PIL import Image
+
+        with Image.open(io.BytesIO(raw)) as img:
+            buf = io.BytesIO()
+            img.convert("RGB").save(buf, format="JPEG", quality=92)
+            raw = buf.getvalue()
+        fmt = MP4Cover.FORMAT_JPEG
+
+    audio: Any = MP4(str(dest))  # type: ignore[no-untyped-call]
+    if audio.tags is None:
+        audio.add_tags()
+    audio.tags["covr"] = [MP4Cover(raw, imageformat=fmt)]
+    audio.save()
+
+
 def save_m4b_chapters(
     source: Path,
     chapters: list[Chapter],
@@ -92,6 +126,8 @@ def save_m4b_chapters(
     ffmpeg: str,
     *,
     metadata: BookMetadata | None = None,
+    cover: Path | None = None,
+    faststart: bool = False,
 ) -> None:
     """Rewrite *dest* with updated chapter metadata, keeping audio intact.
 
@@ -110,6 +146,9 @@ def save_m4b_chapters(
     If *metadata* has a non-empty narrator, the Apple ``©nrt`` atom is also
     written (via mutagen) after a successful ffmpeg run, since Apple Books
     reads narrator from ``©nrt`` rather than ``©wrt``.
+
+    If *cover* points to an existing image file, it is embedded into the
+    Apple ``covr`` atom via mutagen after the remux succeeds.
 
     Raises :class:`~m4bmaker.errors.M4BError` if ffmpeg fails.
     """
@@ -158,8 +197,10 @@ def save_m4b_chapters(
             "stik=2",  # iTunes audiobook type — required for iOS Books
             "-brand",
             "M4B ",  # ftyp major brand — required for iOS Books
-            str(out_path),
         ]
+        if faststart:
+            cmd += ["-movflags", "+faststart"]
+        cmd.append(str(out_path))
         try:
             subprocess.run(
                 cmd,
@@ -190,3 +231,9 @@ def save_m4b_chapters(
                 # Narrator atom write is best-effort; the chapter/tag save
                 # above already succeeded and must not be rolled back.
                 pass
+
+        if cover is not None and Path(cover).is_file():
+            try:
+                _write_cover_atom(dest, Path(cover))
+            except Exception as exc:  # noqa: BLE001
+                _log.warning("Could not update cover atom on '%s': %s", dest.name, exc)

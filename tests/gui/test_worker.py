@@ -414,17 +414,33 @@ class TestSaveChaptersWorker:
         meta = BookMetadata(title="Test", author="Auth", narrator="Narr", genre="Gen")
         captured: list[dict] = []
 
-        def fake_save(src, ch, dur, dst, ffmpeg, *, metadata=None):
-            captured.append({"metadata": metadata})
+        def fake_save(
+            src, ch, dur, dst, ffmpeg, *, metadata=None, cover=None, faststart=True
+        ):
+            captured.append(
+                {"metadata": metadata, "cover": cover, "faststart": faststart}
+            )
 
+        cover_path = tmp_path / "cover.jpg"
+        cover_path.write_bytes(b"\xff\xd8")
         with patch("m4bmaker.m4b_editor.save_m4b_chapters", side_effect=fake_save):
-            worker = SaveChaptersWorker(source, chapters, 60.0, dest, metadata=meta)
+            worker = SaveChaptersWorker(
+                source,
+                chapters,
+                60.0,
+                dest,
+                metadata=meta,
+                cover=cover_path,
+                faststart=False,
+            )
             worker.start()
             worker.wait(3000)
 
         qapp.processEvents()
         assert captured, "save_m4b_chapters was not called"
         assert captured[0]["metadata"] == meta
+        assert captured[0]["cover"] == cover_path
+        assert captured[0]["faststart"] is False
 
     def test_error_on_exception(self, qapp, tmp_path):
         source = tmp_path / "in.m4b"

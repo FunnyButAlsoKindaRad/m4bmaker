@@ -370,3 +370,34 @@ def test_stale_failed_signal_ignored(qapp):
     qm._on_failed(j1.id, "late boom")
     assert j1.status == JobStatus.RUNNING
     assert j1.error_message == ""
+
+
+def test_job_worker_runs_lossless_save_for_lossless_kind(qapp, tmp_path):
+    from unittest.mock import patch
+    from m4bmaker.gui.job import JobKind
+    from m4bmaker.gui.queue_manager import JobWorker
+
+    src = tmp_path / "book.m4b"
+    src.write_bytes(b"\x00")
+    book = Book(
+        files=[src],
+        chapters=[],
+        metadata=BookMetadata(title="Lossless Book"),
+        total_duration=95.0,
+    )
+    job = job_from_book(book, src, faststart=True, kind=JobKind.LOSSLESS_SAVE)
+    worker = JobWorker(job)
+    done_ids: list[str] = []
+    worker.result_ready.connect(done_ids.append)
+
+    with (
+        patch("m4bmaker.gui.queue_manager.find_ffmpeg", return_value="ffmpeg"),
+        patch("m4bmaker.gui.queue_manager.find_ffprobe", return_value="ffprobe"),
+        patch("m4bmaker.m4b_editor.save_m4b_chapters") as mock_save,
+    ):
+        worker.run()
+
+    mock_save.assert_called_once()
+    assert mock_save.call_args.kwargs["faststart"] is True
+    assert mock_save.call_args.kwargs["dest"] == src
+    assert done_ids == [job.id]

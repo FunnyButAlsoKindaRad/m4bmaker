@@ -26,7 +26,7 @@ from typing import TYPE_CHECKING
 from PySide6.QtCore import QObject, QThread, Signal
 
 from m4bmaker.errors import EncodeCancelled, M4BError
-from m4bmaker.gui.job import Job, JobStatus
+from m4bmaker.gui.job import Job, JobKind, JobStatus
 from m4bmaker.utils import find_ffmpeg, find_ffprobe
 
 if TYPE_CHECKING:
@@ -59,6 +59,7 @@ class JobWorker(QThread):
         self.request_cancel()
 
     def run(self) -> None:
+        from m4bmaker.m4b_editor import save_m4b_chapters
         from m4bmaker.pipeline import run_pipeline
 
         ffmpeg = find_ffmpeg()
@@ -68,20 +69,42 @@ class JobWorker(QThread):
             self.progress.emit(self._job.id, msg, frac)
 
         try:
-            run_pipeline(
-                book=self._job.book,
-                output_path=self._job.output_path,
-                bitrate=self._job.bitrate,
-                stereo=self._job.stereo,
-                loudnorm=self._job.loudnorm,
-                faststart=self._job.faststart,
-                sample_rate=self._job.sample_rate,
-                cover=self._job.book.cover,
-                progress_callback=_cb,
-                ffmpeg=ffmpeg,
-                ffprobe=ffprobe,
-                cancel_event=self._cancel_event,
-            )
+            if self._job.kind == JobKind.LOSSLESS_SAVE:
+                if self._cancel_event.is_set():
+                    self.cancelled.emit(self._job.id)
+                    return
+                source = (
+                    self._job.book.files[0]
+                    if self._job.book.files
+                    else self._job.output_path
+                )
+                _cb("Saving M4B metadata & chapters (lossless)…", 0.25)
+                save_m4b_chapters(
+                    source=source,
+                    chapters=self._job.book.chapters,
+                    total_duration=self._job.book.total_duration,
+                    dest=self._job.output_path,
+                    ffmpeg=ffmpeg,
+                    metadata=self._job.book.metadata,
+                    cover=self._job.book.cover,
+                    faststart=self._job.faststart,
+                )
+                _cb("Done.", 1.0)
+            else:
+                run_pipeline(
+                    book=self._job.book,
+                    output_path=self._job.output_path,
+                    bitrate=self._job.bitrate,
+                    stereo=self._job.stereo,
+                    loudnorm=self._job.loudnorm,
+                    faststart=self._job.faststart,
+                    sample_rate=self._job.sample_rate,
+                    cover=self._job.book.cover,
+                    progress_callback=_cb,
+                    ffmpeg=ffmpeg,
+                    ffprobe=ffprobe,
+                    cancel_event=self._cancel_event,
+                )
             if self._cancel_event.is_set():
                 self.cancelled.emit(self._job.id)
             else:

@@ -191,3 +191,20 @@ def test_double_click_non_failed_row_is_noop(qm):
     with patch("m4bmaker.gui.queue_window.QMessageBox.critical") as mock_crit:
         win._on_cell_double_clicked(0, 0)
     mock_crit.assert_not_called()
+
+
+def test_lossless_job_shows_lossless_status_label(qm):
+    from m4bmaker.gui.job import JobKind
+
+    win = QueueWindow(qm)
+    book = Book(
+        files=[Path("/book.m4b")],
+        chapters=[],
+        metadata=BookMetadata(title="InPlace"),
+        total_duration=60.0,
+    )
+    j = job_from_book(book, Path("/book.m4b"), kind=JobKind.LOSSLESS_SAVE)
+    qm.add(j)
+    status_item = win._table.item(0, _COL_STATUS)
+    assert status_item is not None
+    assert "Lossless" in status_item.text()

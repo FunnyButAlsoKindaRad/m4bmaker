@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from m4bmaker.gui.job import Job, JobStatus, job_from_book
+from m4bmaker.gui.job import Job, JobKind, JobStatus, job_from_book
 from m4bmaker.models import Book, BookMetadata, Chapter
 
 # ── fixtures ──────────────────────────────────────────────────────────────────
@@ -108,3 +108,16 @@ def test_job_from_book_output_path():
     out = Path("/out/audiobook.m4b")
     j = job_from_book(book, out)
     assert j.output_path == out
+
+
+def test_job_defaults_to_encode_kind():
+    j = Job()
+    assert j.kind == JobKind.ENCODE
+    assert j.action_label == "Encoding"
+
+
+def test_job_from_book_supports_lossless_save_kind():
+    book = _make_book(files=[Path("/audio/book.m4b")])
+    j = job_from_book(book, Path("/audio/book.m4b"), kind=JobKind.LOSSLESS_SAVE)
+    assert j.kind == JobKind.LOSSLESS_SAVE
+    assert j.action_label == "Lossless Save"

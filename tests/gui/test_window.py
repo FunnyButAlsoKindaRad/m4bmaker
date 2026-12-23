@@ -163,16 +163,16 @@ class TestFolderLoading:
 
     def test_load_error_disables_convert(self, win):
         w, _ = win
-        with patch("m4bmaker.gui.window.QMessageBox.critical"):
+        with patch("m4bmaker.gui.window.QMessageBox"):
             w._on_load_error("boom")
         assert not w._convert_btn.isEnabled()
 
     def test_load_error_shows_message(self, win):
         w, _ = win
-        with patch("m4bmaker.gui.window.QMessageBox.critical") as mock_crit:
+        with patch("m4bmaker.gui.window.QMessageBox") as mock_mb:
             w._on_load_error("boom")
-        mock_crit.assert_called_once()
-        assert "boom" in mock_crit.call_args[0]
+        mock_mb.return_value.exec.assert_called_once()
+        assert "boom" in mock_mb.return_value.setText.call_args[0][0]
 
     def test_on_folder_changed_starts_load_worker(self, win, tmp_path, qapp):
         w, _ = win
@@ -209,33 +209,35 @@ class TestFolderCleared:
         w._on_folder_cleared()
         assert not w._convert_btn.isEnabled()
 
-    def test_cleared_resets_mode_to_build(self, win, tmp_path):
+    def test_cleared_resets_reencode_and_output(self, win, tmp_path):
         w, _ = win
-        w._mode = "edit"
+        w._reencode_check.setChecked(True)
+        w._out_custom.setChecked(True)
         w._on_folder_cleared()
-        assert w._mode == "build"
+        assert not w._reencode_check.isChecked()
+        assert w._out_nested.isChecked()
 
     def test_cleared_resets_mode_badge(self, win, tmp_path):
         w, _ = win
-        w._mode_badge.setText("Edit")
+        w._mode_badge.setText("M4B · Lossless")
         w._on_folder_cleared()
-        assert w._mode_badge.text() == "Build"
+        assert w._mode_badge.text() == "Ready"
 
     def test_folder_changed_build_badge(self, win, tmp_path):
         w, _ = win
         with patch("m4bmaker.gui.window.LoadWorker") as MockLW:
             MockLW.return_value = MagicMock()
             w._on_folder_changed(tmp_path)
-        assert w._mode_badge.text() == "Build"
+        assert w._mode_badge.text() == "Scanning…"
 
-    def test_folder_changed_edit_badge(self, win, tmp_path):
+    def test_folder_changed_m4b_badge(self, win, tmp_path):
         w, _ = win
         m4b = tmp_path / "book.m4b"
         m4b.write_bytes(b"\x00")
         with patch("m4bmaker.gui.window.LoadM4bWorker") as MockW:
             MockW.return_value = MagicMock()
             w._on_folder_changed(m4b)
-        assert w._mode_badge.text() == "Edit"
+        assert w._mode_badge.text() == "Loading M4B…"
 
 
 # ── metadata auto-fill ────────────────────────────────────────────────────────
@@ -530,15 +532,17 @@ class TestEncoding:
 
     def test_convert_error_shows_dialog(self, win):
         w, _ = win
-        with patch("m4bmaker.gui.window.QMessageBox.critical") as mock_crit:
+        with patch("m4bmaker.gui.window.QMessageBox") as mock_mb:
+            mock_mb.return_value.exec.return_value = None
             w._on_convert_error("ffmpeg not found")
-        mock_crit.assert_called_once()
-        assert "ffmpeg not found" in mock_crit.call_args[0]
+        mock_mb.return_value.exec.assert_called_once()
+        assert "ffmpeg not found" in mock_mb.return_value.setText.call_args[0][0]
 
     def test_convert_error_re_enables_convert_btn(self, win, tmp_path):
         w, _ = win
         w._on_load_finished(_make_book(tmp_path))
-        with patch("m4bmaker.gui.window.QMessageBox.critical"):
+        with patch("m4bmaker.gui.window.QMessageBox") as mock_mb:
+            mock_mb.return_value.exec.return_value = None
             w._on_convert_error("boom")
         assert w._convert_btn.isEnabled()
 
@@ -752,15 +756,41 @@ class TestAnalysisSection:
         assert w._mono_radio.isChecked()  # unchanged
 
 
-# ── Edit mode (m4b file) ──────────────────────────────────────────────────────
+# ── Unified M4B / Lossless / Re-encode workflow ──────────────────────────────
 
 
-class TestEditMode:
-    def test_mode_is_build_initially(self, win):
+def _make_single_m4b_book(tmp_path: Path, n: int = 3) -> tuple[Path, Book]:
+    m4b = tmp_path / "book.m4b"
+    m4b.write_bytes(b"\x00")
+    chapters = [
+        Chapter(
+            index=i + 1,
+            start_time=i * 10.0,
+            title=f"Chapter {i + 1}",
+            source_file=m4b,
+        )
+        for i in range(n)
+    ]
+    book = Book(
+        files=[m4b],
+        chapters=chapters,
+        metadata=BookMetadata(
+            title="My Book",
+            author="Jane Doe",
+            narrator="John Smith",
+            genre="Fiction",
+        ),
+        total_duration=n * 10.0,
+    )
+    return m4b, book
+
+
+class TestUnifiedWorkflow:
+    def test_not_single_m4b_initially(self, win):
         w, _ = win
-        assert w._mode == "build"
+        assert not w._is_single_m4b
 
-    def test_folder_changed_with_m4b_sets_edit_mode(self, win, tmp_path):
+    def test_folder_changed_with_m4b_starts_m4b_worker(self, win, tmp_path):
         w, _ = win
         m4b = tmp_path / "book.m4b"
         m4b.write_bytes(b"\x00")
@@ -770,52 +800,66 @@ class TestEditMode:
             MockW.return_value = mock_worker
             w._on_folder_changed(m4b)
 
-        assert w._mode == "edit"
         MockW.assert_called_once_with(m4b)
 
-    def test_folder_changed_with_dir_sets_build_mode(self, win, tmp_path):
+    def test_folder_changed_with_dir_starts_load_worker(self, win, tmp_path):
         w, _ = win
         with patch("m4bmaker.gui.window.LoadWorker") as MockW:
             mock_worker = MagicMock()
             MockW.return_value = mock_worker
             w._on_folder_changed(tmp_path)
-        assert w._mode == "build"
+        MockW.assert_called_once()
 
-    def test_convert_btn_text_edit_mode(self, win, tmp_path):
+    def test_convert_btn_text_for_m4b_lossless_and_reencode(self, win, tmp_path):
+        w, _ = win
+        _, book = _make_single_m4b_book(tmp_path)
+        w._apply_book_to_ui(book)
+        assert w._convert_btn.text() == "Save M4B (Lossless)"
+        assert w._out_overwrite.isChecked()
+        assert not w._bitrate_combo.isEnabled()
+
+        w._out_nested.setChecked(True)
+        w._on_output_option_changed()
+        assert w._convert_btn.text() == "Export M4B (Lossless)"
+
+        w._reencode_check.setChecked(True)
+        assert w._convert_btn.text() == "Convert to M4B"
+        assert w._bitrate_combo.isEnabled()
+
+    def test_convert_btn_text_for_non_m4b_book(self, win, tmp_path):
         w, _ = win
         book = _make_book(tmp_path)
-        w._mode = "edit"
-        w._book = book
-        w._update_controls()
-        assert "Save" in w._convert_btn.text()
+        w._apply_book_to_ui(book)
+        assert w._convert_btn.text() == "Convert to M4B"
+        assert not w._reencode_check.isVisible()
 
-    def test_convert_btn_text_build_mode(self, win, tmp_path):
+    def test_m4b_keeps_settings_tabs_visible(self, win, tmp_path):
+        w, _ = win
+        _, book = _make_single_m4b_book(tmp_path)
+        w._apply_book_to_ui(book)
+        assert not w._settings_tabs.isHidden()
+        assert not w._out_overwrite.isHidden()
+
+    def test_on_m4b_loaded_applies_book_and_starts_preflight(self, win, tmp_path):
         w, _ = win
         book = _make_book(tmp_path)
-        w._mode = "build"
-        w._book = book
-        w._update_controls()
-        assert "Convert" in w._convert_btn.text()
-
-    def test_on_m4b_loaded_applies_book(self, win, tmp_path):
-        w, _ = win
-        book = _make_book(tmp_path)
-        w._mode = "edit"
-        w._on_m4b_loaded((book, 120.0))
+        with patch("m4bmaker.gui.window.PreflightWorker") as MockPW:
+            MockPW.return_value = MagicMock()
+            w._on_m4b_loaded((book, 120.0))
         assert w._book is book
         assert w._m4b_total_duration == 120.0
         assert w._title_edit.text() == "My Book"
+        MockPW.assert_called_once_with(book.files)
 
-    def test_save_chapters_worker_started_in_edit_mode(self, win, tmp_path):
+    def test_save_chapters_worker_started_for_lossless_m4b(self, win, tmp_path):
         w, _ = win
-        book = _make_book(tmp_path)
-        m4b = tmp_path / "book.m4b"
-        m4b.write_bytes(b"\x00")
-        w._book = book
-        w._mode = "edit"
-        w._m4b_total_duration = 120.0
-        # Set the folder zone path directly via its text field (does not emit signal)
+        m4b, book = _make_single_m4b_book(tmp_path)
+        cover = tmp_path / "cover.jpg"
+        cover.write_bytes(b"\xff\xd8\xff" + b"\x00" * 32)
+        book.cover = cover
+        w._apply_book_to_ui(book)
         w._folder_zone._edit.setText(str(m4b))
+        w._faststart_check.setChecked(True)
 
         with patch("m4bmaker.gui.window.SaveChaptersWorker") as MockW:
             mock_worker = MagicMock()
@@ -824,6 +868,39 @@ class TestEditMode:
             w._on_convert()
 
         MockW.assert_called_once()
+        assert MockW.call_args.kwargs["dest"] == m4b
+        assert MockW.call_args.kwargs["cover"] == cover
+        assert MockW.call_args.kwargs["faststart"] is True
+
+    def test_lossless_m4b_can_export_to_custom_output(self, win, tmp_path):
+        w, _ = win
+        m4b, book = _make_single_m4b_book(tmp_path)
+        custom_dest = tmp_path / "copy.m4b"
+        w._apply_book_to_ui(book)
+        w._out_custom.setChecked(True)
+        w._custom_path_edit.setText(str(custom_dest))
+
+        with patch("m4bmaker.gui.window.SaveChaptersWorker") as MockW:
+            mock_worker = MagicMock()
+            mock_worker.isRunning.return_value = False
+            MockW.return_value = mock_worker
+            w._on_convert()
+
+        assert MockW.call_args.kwargs["dest"] == custom_dest
+
+    def test_reencode_m4b_starts_convert_worker(self, win, tmp_path):
+        w, _ = win
+        m4b, book = _make_single_m4b_book(tmp_path)
+        w._apply_book_to_ui(book)
+        w._reencode_check.setChecked(True)
+
+        worker = MagicMock()
+        worker.isRunning.return_value = True
+        with patch("m4bmaker.gui.window.ConvertWorker", return_value=worker) as MockCW:
+            w._on_convert()
+
+        MockCW.assert_called_once()
+        assert MockCW.call_args.kwargs["output_path"] == m4b
 
     def test_do_save_chapters_releases_player_before_starting_worker(
         self, win, tmp_path
@@ -831,12 +908,8 @@ class TestEditMode:
         """M6: the player must release its source before the worker starts
         rewriting the file, or the save can hit a sharing violation."""
         w, _ = win
-        book = _make_book(tmp_path)
-        m4b = tmp_path / "book.m4b"
-        m4b.write_bytes(b"\x00")
-        w._book = book
-        w._mode = "edit"
-        w._m4b_total_duration = 120.0
+        m4b, book = _make_single_m4b_book(tmp_path)
+        w._apply_book_to_ui(book)
         w._folder_zone._edit.setText(str(m4b))
 
         with (
@@ -918,7 +991,6 @@ class TestChaptersTabPlayer:
         w, _ = win
         book = _make_book(tmp_path)
         w._book = book
-        w._mode = "build"
         with patch.object(
             type(w._player), "is_playing", new_callable=PropertyMock, return_value=False
         ):
@@ -935,7 +1007,6 @@ class TestChaptersTabPlayer:
         w, _ = win
         book = _make_book(tmp_path)
         w._book = book
-        w._mode = "build"
         with patch.object(
             type(w._player), "is_playing", new_callable=PropertyMock, return_value=True
         ):
@@ -961,12 +1032,23 @@ class TestQueueIntegration:
         w._on_load_finished(_make_book(tmp_path))
         assert w._add_to_queue_btn.isEnabled()
 
-    def test_add_to_queue_btn_disabled_in_edit_mode(self, win, tmp_path):
+    def test_add_to_queue_btn_enabled_for_m4b(self, win, tmp_path):
+        from m4bmaker.gui.job import JobKind
+
         w, _ = win
-        w._on_load_finished(_make_book(tmp_path))
-        w._mode = "edit"
-        w._update_controls()
-        assert not w._add_to_queue_btn.isEnabled()
+        _, book = _make_single_m4b_book(tmp_path)
+        w._apply_book_to_ui(book)
+        assert w._add_to_queue_btn.isEnabled()
+
+        with patch.object(w, "_show_queue_window"):
+            w._on_add_to_queue()
+        assert len(w._queue_manager.jobs) == 1
+        assert w._queue_manager.jobs[0].kind == JobKind.LOSSLESS_SAVE
+
+        w._reencode_check.setChecked(True)
+        with patch.object(w, "_show_queue_window"):
+            w._on_add_to_queue()
+        assert w._queue_manager.jobs[1].kind == JobKind.ENCODE
 
     def test_on_add_to_queue_adds_job(self, win, tmp_path):
         w, _ = win
@@ -1055,33 +1137,29 @@ class TestSplitIntoChapters:
         w, _ = win
         assert hasattr(w, "_split_btn")
 
-    def test_split_btn_hidden_in_build_mode(self, win, tmp_path):
+    def test_split_btn_hidden_for_multi_file_book(self, win, tmp_path):
         w, _ = win
-        w._on_load_finished(_make_book(tmp_path))
+        _load_multi(w, tmp_path, n=3)
         assert not w._split_btn.isVisible()
 
-    def test_split_btn_visible_in_edit_mode(self, win, tmp_path):
+    def test_split_btn_visible_for_single_audio_or_m4b(self, win, tmp_path):
         w, _ = win
-        m4b = tmp_path / "book.m4b"
-        m4b.write_bytes(b"\x00")
-        w._mode = "edit"
-        w._book = _make_book(tmp_path)
-        w._update_controls()
+        _, book = _make_single_m4b_book(tmp_path)
+        w._apply_book_to_ui(book)
         assert w._split_btn.isVisible()
+        assert w._split_btn.isEnabled()
+
+        # Also works for single .mp3 files!
+        mp3_book = _make_book(tmp_path)
+        w._apply_book_to_ui(mp3_book)
+        assert w._split_btn.isVisible()
+        assert w._split_btn.isEnabled()
 
     def test_split_btn_disabled_initially(self, win):
         w, _ = win
-        w._mode = "edit"
         w._update_controls()
         # no book loaded → disabled
         assert not w._split_btn.isEnabled()
-
-    def test_split_btn_enabled_after_load_in_edit_mode(self, win, tmp_path):
-        w, _ = win
-        w._mode = "edit"
-        w._book = _make_book(tmp_path)
-        w._update_controls()
-        assert w._split_btn.isEnabled()
 
     def test_on_split_noop_when_no_book(self, win):
         w, _ = win
@@ -1089,19 +1167,18 @@ class TestSplitIntoChapters:
 
     def test_on_split_noop_when_no_source_path(self, win, tmp_path):
         w, _ = win
-        w._mode = "edit"
-        w._book = _make_book(tmp_path)
-        # folder_zone path is None
+        _, book = _make_single_m4b_book(tmp_path)
+        book.files = []
+        w._book = book
+        # folder_zone path is None and book.files empty
         w._on_split_chapters()  # should not raise
 
     def test_on_split_starts_worker(self, win, tmp_path):
         from m4bmaker.gui.worker import SplitWorker
 
         w, _ = win
-        m4b = tmp_path / "book.m4b"
-        m4b.write_bytes(b"\x00")
-        w._mode = "edit"
-        w._book = _make_book(tmp_path)
+        m4b, book = _make_single_m4b_book(tmp_path)
+        w._apply_book_to_ui(book)
         w._folder_zone._edit.setText(str(m4b))
         w._m4b_total_duration = 120.0
 
@@ -1115,11 +1192,9 @@ class TestSplitIntoChapters:
         assert w._split_worker is not None
 
     def test_on_split_noop_when_dialog_cancelled(self, win, tmp_path):
-        m4b = tmp_path / "book.m4b"
-        m4b.write_bytes(b"\x00")
+        m4b, book = _make_single_m4b_book(tmp_path)
         w, _ = win
-        w._mode = "edit"
-        w._book = _make_book(tmp_path)
+        w._apply_book_to_ui(book)
         w._folder_zone._edit.setText(str(m4b))
 
         with patch(
@@ -1139,13 +1214,12 @@ class TestSplitIntoChapters:
         assert "chapters" in text or "split" in text
 
     def test_on_split_error_shows_dialog(self, win, tmp_path):
-        from PySide6.QtWidgets import QMessageBox
-
         w, _ = win
         w._on_load_finished(_make_book(tmp_path))
-        with patch.object(QMessageBox, "critical") as mock_crit:
+        with patch("m4bmaker.gui.window.QMessageBox") as mock_mb:
+            mock_mb.return_value.exec.return_value = None
             w._on_split_error("ffmpeg died")
-        mock_crit.assert_called_once()
+        mock_mb.return_value.exec.assert_called_once()
         text = w._status_label.text().lower()
         assert "split" in text or "failed" in text
 
@@ -1214,13 +1288,14 @@ class TestChapterMoveUp:
         assert w._book.files[0] == original_file_1
         assert w._book.files[1] == original_file_0
 
-    def test_move_up_is_full_noop_in_edit_mode(self, win, tmp_path):
+    def test_move_up_is_full_noop_for_single_m4b(self, win, tmp_path):
         """Reordering time slices within a single .m4b is meaningless — the
-        handler is a no-op in edit mode (defense in depth; the toolbar
-        already hides these buttons there)."""
+        handler is a no-op (defense in depth; the toolbar hides these buttons)."""
         w, _ = win
-        _load_multi(w, tmp_path)
-        w._mode = "edit"
+        _, book = _make_single_m4b_book(tmp_path, n=5)
+        w._player.load = lambda *a, **kw: None
+        w._player.load_paused = lambda *a, **kw: None
+        w._apply_book_to_ui(book)
         original_files = list(w._book.files)
         original_titles = [ch.title for ch in w._book.chapters]
         original_starts = [ch.start_time for ch in w._book.chapters]
@@ -1266,11 +1341,13 @@ class TestChapterMoveDown:
         assert w._book.files[0] == original_file_1
         assert w._book.files[1] == original_file_0
 
-    def test_move_down_is_full_noop_in_edit_mode(self, win, tmp_path):
-        """See test_move_up_is_full_noop_in_edit_mode — same rationale."""
+    def test_move_down_is_full_noop_for_single_m4b(self, win, tmp_path):
+        """See test_move_up_is_full_noop_for_single_m4b — same rationale."""
         w, _ = win
-        _load_multi(w, tmp_path)
-        w._mode = "edit"
+        _, book = _make_single_m4b_book(tmp_path, n=5)
+        w._player.load = lambda *a, **kw: None
+        w._player.load_paused = lambda *a, **kw: None
+        w._apply_book_to_ui(book)
         original_files = list(w._book.files)
         original_titles = [ch.title for ch in w._book.chapters]
         original_starts = [ch.start_time for ch in w._book.chapters]
@@ -1292,7 +1369,7 @@ class TestChapterMoveDown:
 
 
 class TestChapterRemove:
-    def test_remove_deletes_chapter_and_file_in_build_mode(self, win, tmp_path):
+    def test_remove_deletes_chapter_and_file_when_1to1(self, win, tmp_path):
         w, _ = win
         _load_multi(w, tmp_path, n=3)
         w._chapter_table.setCurrentCell(1, ChapterTable.COL_TITLE)
@@ -1302,10 +1379,10 @@ class TestChapterRemove:
         assert w._book.chapters[0].title == "Chapter 1"
         assert w._book.chapters[1].title == "Chapter 3"
 
-    def test_remove_keeps_files_in_edit_mode(self, win, tmp_path):
+    def test_remove_keeps_files_when_diverged_or_single_m4b(self, win, tmp_path):
         w, _ = win
         _load_multi(w, tmp_path, n=3)
-        w._mode = "edit"
+        w._chapters_diverged = True
         w._chapter_table.setCurrentCell(1, ChapterTable.COL_TITLE)
         w._on_chapter_remove()
         assert len(w._book.chapters) == 2
@@ -1326,19 +1403,21 @@ class TestChapterRemove:
         assert len(w._book.chapters) == 5  # unchanged
 
 
-# ── chapter remove (edit-mode timeline invariant) ─────────────────────────────
+# ── chapter remove (continuous / marker-only timeline invariant) ─────────────
 
 
-class TestChapterRemoveEditModeTimeline:
-    """A chapter is a time slice of one file in edit mode — removing a marker
-    must not shift the timeline.  The removed span merges into the PREVIOUS
-    chapter (or, for the first chapter, into the new first chapter, whose
-    start moves to 0)."""
+class TestChapterRemoveMarkerTimeline:
+    """When chapters are markers on a single file (or diverged from 1:1 tracks),
+    removing a marker must not shift the timeline.  The removed span merges
+    into the PREVIOUS chapter (or, for the first chapter, into the new first
+    chapter, whose start moves to 0)."""
 
     def test_remove_middle_chapter_leaves_other_starts_untouched(self, win, tmp_path):
         w, _ = win
-        _load_multi(w, tmp_path, n=5)  # starts: 0, 10, 20, 30, 40 — 10s each
-        w._mode = "edit"
+        _, book = _make_single_m4b_book(tmp_path, n=5)
+        w._player.load = lambda *a, **kw: None
+        w._player.load_paused = lambda *a, **kw: None
+        w._apply_book_to_ui(book)
         w._chapter_table.setCurrentCell(2, ChapterTable.COL_TITLE)  # remove ch3 (20s)
         w._on_chapter_remove()
         starts = [ch.start_time for ch in w._book.chapters]
@@ -1347,8 +1426,10 @@ class TestChapterRemoveEditModeTimeline:
 
     def test_remove_middle_chapter_merges_span_into_previous(self, win, tmp_path):
         w, _ = win
-        _load_multi(w, tmp_path, n=5)
-        w._mode = "edit"
+        _, book = _make_single_m4b_book(tmp_path, n=5)
+        w._player.load = lambda *a, **kw: None
+        w._player.load_paused = lambda *a, **kw: None
+        w._apply_book_to_ui(book)
         w._chapter_table.setCurrentCell(2, ChapterTable.COL_TITLE)  # remove ch3
         w._on_chapter_remove()
         # ch2's duration absorbs ch3's 10s span: 10s -> 20s (until ch4 at 30).
@@ -1356,8 +1437,10 @@ class TestChapterRemoveEditModeTimeline:
 
     def test_remove_first_chapter_moves_new_first_start_to_zero(self, win, tmp_path):
         w, _ = win
-        _load_multi(w, tmp_path, n=5)
-        w._mode = "edit"
+        _, book = _make_single_m4b_book(tmp_path, n=5)
+        w._player.load = lambda *a, **kw: None
+        w._player.load_paused = lambda *a, **kw: None
+        w._apply_book_to_ui(book)
         w._chapter_table.setCurrentCell(0, ChapterTable.COL_TITLE)  # remove ch1
         w._on_chapter_remove()
         assert w._book.chapters[0].start_time == pytest.approx(0.0)
@@ -1368,16 +1451,20 @@ class TestChapterRemoveEditModeTimeline:
 
     def test_remove_preserves_total_span_sum(self, win, tmp_path):
         w, _ = win
-        _load_multi(w, tmp_path, n=5)  # total span 50s
-        w._mode = "edit"
+        _, book = _make_single_m4b_book(tmp_path, n=5)
+        w._player.load = lambda *a, **kw: None
+        w._player.load_paused = lambda *a, **kw: None
+        w._apply_book_to_ui(book)
         w._chapter_table.setCurrentCell(2, ChapterTable.COL_TITLE)
         w._on_chapter_remove()
         assert sum(w._chapter_durations) == pytest.approx(50.0)
 
     def test_remove_last_chapter_leaves_earlier_starts_untouched(self, win, tmp_path):
         w, _ = win
-        _load_multi(w, tmp_path, n=5)
-        w._mode = "edit"
+        _, book = _make_single_m4b_book(tmp_path, n=5)
+        w._player.load = lambda *a, **kw: None
+        w._player.load_paused = lambda *a, **kw: None
+        w._apply_book_to_ui(book)
         w._chapter_table.setCurrentCell(4, ChapterTable.COL_TITLE)  # remove last
         w._on_chapter_remove()
         starts = [ch.start_time for ch in w._book.chapters]
@@ -1385,20 +1472,20 @@ class TestChapterRemoveEditModeTimeline:
         # Last remaining chapter absorbs the removed span (extends to book end).
         assert w._chapter_durations[-1] == pytest.approx(20.0)
 
-    def test_remove_does_not_touch_files_in_edit_mode(self, win, tmp_path):
+    def test_remove_does_not_touch_files_when_diverged(self, win, tmp_path):
         w, _ = win
         _load_multi(w, tmp_path, n=5)
-        w._mode = "edit"
+        w._chapters_diverged = True
         original_files = list(w._book.files)
         w._chapter_table.setCurrentCell(2, ChapterTable.COL_TITLE)
         w._on_chapter_remove()
         assert w._book.files == original_files
 
-    def test_build_mode_remove_still_shifts_timeline(self, win, tmp_path):
-        """Contrast case: build mode keeps the cumulative-rebuild behaviour."""
+    def test_1to1_files_remove_shifts_timeline(self, win, tmp_path):
+        """Contrast case: 1:1 multi-file books remove the file and rebuild timeline."""
         w, _ = win
         _load_multi(w, tmp_path, n=5)
-        w._chapter_table.setCurrentCell(2, ChapterTable.COL_TITLE)  # build mode
+        w._chapter_table.setCurrentCell(2, ChapterTable.COL_TITLE)
         w._on_chapter_remove()
         starts = [ch.start_time for ch in w._book.chapters]
         # Cumulative rebuild: every later chapter shifts earlier by 10s.
@@ -1441,38 +1528,41 @@ class TestChapterMerge:
         # 3 rows of 10s each merged → 30s
         assert w._chapter_durations[1] == pytest.approx(30.0)
 
-    def test_merge_preserves_all_files_in_build_mode(self, win, tmp_path):
+    def test_merge_preserves_all_files(self, win, tmp_path):
         w, _ = win
         _load_multi(w, tmp_path, n=5)
         self._select_range(w, 1, 3)
         w._on_chapter_merge()
         assert len(w._book.files) == 5  # all files still present
 
-    def test_merge_sets_chapters_merged_in_build_mode(self, win, tmp_path):
+    def test_merge_sets_chapters_diverged_for_multi_file(self, win, tmp_path):
         w, _ = win
         _load_multi(w, tmp_path, n=5)
-        assert w._chapters_merged is False
+        assert w._chapters_diverged is False
         self._select_range(w, 0, 1)
         w._on_chapter_merge()
-        assert w._chapters_merged is True
+        assert w._chapters_diverged is True
 
-    def test_merge_does_not_set_chapters_merged_in_edit_mode(self, win, tmp_path):
+    def test_merge_does_not_set_chapters_diverged_for_single_file(self, win, tmp_path):
         w, _ = win
-        _load_multi(w, tmp_path, n=5)
-        w._mode = "edit"
+        _, book = _make_single_m4b_book(tmp_path, n=5)
+        w._player.load = lambda *a, **kw: None
+        w._player.load_paused = lambda *a, **kw: None
+        w._apply_book_to_ui(book)
         self._select_range(w, 0, 1)
         w._on_chapter_merge()
-        assert w._chapters_merged is False
+        assert w._chapters_diverged is False
 
-    def test_merge_hides_file_ops_after_build_merge(self, win, tmp_path):
+    def test_merge_hides_reorder_but_keeps_remove_chapter(self, win, tmp_path):
         w, _ = win
         _load_multi(w, tmp_path, n=5)
         self._select_range(w, 0, 1)
         w._on_chapter_merge()
-        # Use isHidden() — checks the widget's own flag, not the parent chain.
         assert w._ch_up_btn.isHidden()
         assert w._ch_down_btn.isHidden()
-        assert w._ch_remove_btn.isHidden()
+        assert not w._ch_remove_btn.isHidden()
+        assert "Remove" in w._ch_remove_btn.text()
+        assert "Chapter" in w._ch_remove_btn.text()
         assert not w._ch_merge_btn.isHidden()
 
     def test_merge_noop_single_selection(self, win, tmp_path):
@@ -1482,15 +1572,15 @@ class TestChapterMerge:
         w._on_chapter_merge()
         assert len(w._book.chapters) == 3  # unchanged
 
-    def test_chapters_merged_resets_on_new_book(self, win, tmp_path):
+    def test_chapters_diverged_resets_on_new_book(self, win, tmp_path):
         w, _ = win
         _load_multi(w, tmp_path, n=3)
         self._select_range(w, 0, 1)
         w._on_chapter_merge()
-        assert w._chapters_merged is True
+        assert w._chapters_diverged is True
         # Load a fresh book
         _load_multi(w, tmp_path, n=3)
-        assert w._chapters_merged is False
+        assert w._chapters_diverged is False
 
     def test_merge_reindexes_start_times(self, win, tmp_path):
         w, _ = win
@@ -1580,12 +1670,14 @@ class TestInsertTime:
         times = w._chapter_table.times_ms()
         assert times[2] == 23500
 
-    def test_insert_time_edit_mode_uses_raw_position(self, win, tmp_path):
-        """In edit mode, player loads the single .m4b — positions are global.
+    def test_insert_time_single_file_uses_raw_position(self, win, tmp_path):
+        """For a single .m4b or single-stream file, player positions are global.
         Insert Time should use the raw position without adding any offset."""
         w, _ = win
-        _load_multi(w, tmp_path, n=5)
-        w._mode = "edit"
+        _, book = _make_single_m4b_book(tmp_path, n=5)
+        w._player.load = lambda *a, **kw: None
+        w._player.load_paused = lambda *a, **kw: None
+        w._apply_book_to_ui(book)
         w._chapter_table.setCurrentCell(2, ChapterTable.COL_TITLE)
         with patch.object(
             type(w._player),
@@ -1609,7 +1701,7 @@ class TestInsertTime:
 
 
 class TestUpdateChapterButtons:
-    def test_buttons_visible_in_build_mode(self, win, tmp_path):
+    def test_buttons_visible_for_multi_file_book(self, win, tmp_path):
         w, _ = win
         _load_multi(w, tmp_path)
         w._update_chapter_buttons()
@@ -1617,30 +1709,32 @@ class TestUpdateChapterButtons:
         assert not w._ch_down_btn.isHidden()
         assert not w._ch_remove_btn.isHidden()
         assert not w._ch_merge_btn.isHidden()
+        assert not w._ch_add_btn.isHidden()
 
-    def test_reorder_hidden_in_edit_mode(self, win, tmp_path):
+    def test_reorder_hidden_for_single_m4b(self, win, tmp_path):
         """Move-up/move-down reorder time slices — meaningless in a single
-        .m4b — so edit mode hides them.  Remove stays available (it merges
+        .m4b — so single-file books hide them.  Remove stays available (it merges
         the span instead of reordering)."""
         w, _ = win
-        _load_multi(w, tmp_path)
-        w._mode = "edit"
+        _, book = _make_single_m4b_book(tmp_path)
+        w._apply_book_to_ui(book)
         w._update_chapter_buttons()
         assert w._ch_up_btn.isHidden()
         assert w._ch_down_btn.isHidden()
         assert not w._ch_remove_btn.isHidden()
         assert not w._ch_merge_btn.isHidden()
+        assert not w._ch_add_btn.isHidden()
 
-    def test_remove_btn_label_build_mode(self, win, tmp_path):
+    def test_remove_btn_label_multi_file_1to1(self, win, tmp_path):
         w, _ = win
         _load_multi(w, tmp_path)
         w._update_chapter_buttons()
         assert w._ch_remove_btn.text() == "Remove File"
 
-    def test_remove_btn_label_edit_mode(self, win, tmp_path):
+    def test_remove_btn_label_single_m4b_or_diverged(self, win, tmp_path):
         w, _ = win
-        _load_multi(w, tmp_path)
-        w._mode = "edit"
+        _, book = _make_single_m4b_book(tmp_path)
+        w._apply_book_to_ui(book)
         w._update_chapter_buttons()
         assert w._ch_remove_btn.text() == "Remove Chapter"
 
@@ -1650,7 +1744,7 @@ class TestUpdateChapterButtons:
         assert w._ch_merge_btn.isHidden()
 
 
-# ── Open M4B File (Phase 1) ───────────────────────────────────────────────────
+# ── Open M4B File ─────────────────────────────────────────────────────────────
 
 
 class TestOpenM4bFile:
@@ -1678,8 +1772,8 @@ class TestOpenM4bFile:
             w._open_m4b_file()
         assert received == []
 
-    def test_open_m4b_routes_to_edit_mode(self, win, tmp_path):
-        """Loading a .m4b via _open_m4b_file() switches app to edit mode."""
+    def test_open_m4b_starts_m4b_loader(self, win, tmp_path):
+        """Loading a .m4b via _open_m4b_file() routes to LoadM4bWorker."""
         w, _ = win
         m4b = tmp_path / "book.m4b"
         m4b.write_bytes(b"\x00")
@@ -1693,23 +1787,22 @@ class TestOpenM4bFile:
         ):
             MockW.return_value = MagicMock()
             w._open_m4b_file()
-        assert w._mode == "edit"
-        assert w._mode_badge.text() == "Edit"
+        MockW.assert_called_once_with(m4b)
+        assert w._mode_badge.text() == "Loading M4B…"
 
 
-# ── Add Chapter (Phase 2) ─────────────────────────────────────────────────────
+# ── Add Chapter ───────────────────────────────────────────────────────────────
 
 
 def _load_edit(w, tmp_path, n=3):
-    """Load an n-chapter book and put the window into edit mode.
+    """Load an n-chapter single-.m4b book into the window.
 
     Player methods are stubbed so _on_chapter_selected doesn't start workers.
     """
-    book = _make_multi_book(tmp_path, n)
+    _, book = _make_single_m4b_book(tmp_path, n)
     w._player.load = lambda *a, **kw: None
     w._player.load_paused = lambda *a, **kw: None
     w._apply_book_to_ui(book)
-    w._mode = "edit"
     return book
 
 
@@ -1804,16 +1897,18 @@ class TestAddChapter:
 
         assert len(w._book.chapters) == 2
 
-    def test_noop_in_build_mode(self, win, tmp_path):
-        """Add Chapter is a no-op in build mode."""
+    def test_works_for_multi_file_book_and_sets_diverged(self, win, tmp_path):
+        """Add Chapter also works for multi-file books, marking chapters diverged."""
         w, _ = win
-        _load_multi(w, tmp_path, n=2)  # leaves w._mode = "build"
+        _load_multi(w, tmp_path, n=2)
         _set_player_pos(w, 5000)
         w._chapter_table.setCurrentCell(0, ChapterTable.COL_TITLE)
 
         w._on_add_chapter()
 
-        assert len(w._book.chapters) == 2
+        assert len(w._book.chapters) == 3
+        assert w._chapters_diverged is True
+        assert w._book.chapters[1].start_time == pytest.approx(5.0)
 
     def test_pending_time_override_committed_before_split(self, win, tmp_path):
         """Time overrides set via set_chapter_time() are synced before the split."""
@@ -1831,19 +1926,19 @@ class TestAddChapter:
         assert w._book.chapters[1].start_time == pytest.approx(4.0)
         assert w._book.chapters[2].start_time == pytest.approx(8.0)
 
-    def test_add_chapter_btn_visible_in_edit_mode(self, win, tmp_path):
-        """_ch_add_btn is not hidden when a book is loaded in edit mode."""
+    def test_add_chapter_btn_visible_for_single_m4b(self, win, tmp_path):
+        """_ch_add_btn is visible when a single .m4b book is loaded."""
         w, _ = win
         _load_edit(w, tmp_path, n=2)
         w._update_chapter_buttons()
         assert not w._ch_add_btn.isHidden()
 
-    def test_add_chapter_btn_hidden_in_build_mode(self, win, tmp_path):
-        """_ch_add_btn is hidden in build mode."""
+    def test_add_chapter_btn_visible_for_multi_file_book(self, win, tmp_path):
+        """_ch_add_btn is also visible for multi-file books in the unified UI."""
         w, _ = win
         _load_multi(w, tmp_path, n=2)
         w._update_chapter_buttons()
-        assert not w._ch_add_btn.isVisible()
+        assert not w._ch_add_btn.isHidden()
 
     def test_sync_times_from_table_applies_overrides(self, win, tmp_path):
         """_sync_times_from_table() writes time overrides into _book.chapters."""
