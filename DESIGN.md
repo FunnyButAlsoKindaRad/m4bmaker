@@ -58,7 +58,7 @@ components:
   book-spine:
     backgroundColor: "{colors.spruce-spine}"
     textColor: "#F4F8F8"
-    width: "336px"
+    width: "348px"
 ---
 
 # Design System: m4Bookmaker ("Spruce & Brass")
@@ -72,7 +72,7 @@ m4Bookmaker treats audiobook mastering—both assembling raw track folders and r
 This visual world deliberately replaces both the incumbent warm-cream/terracotta paper look and generic dark-gray DAW media converters. Surfaces rely on crisp 1px hairlines, tonal separation, and zero nested tabs.
 
 **Key Characteristics:**
-- Asymmetric two-column desktop split (`336px` fixed spruce spine + flexible workspace)
+- Asymmetric two-column desktop split (`348px` fixed spruce spine + flexible workspace)
 - Single-level horizontal workspace tabs (`Chapters`, `Encoding / Output`, `Analysis`) with corner quick utilities
 - Proportional inline chapter duration bars (`_DurationDelegate`) revealing anomalously short clips on scan
 - Strictly vector `QPainter` / monochrome SVG iconography (`icons.py`) with zero color-emoji codepoints
@@ -103,7 +103,7 @@ Restrained dual-theme palette pairing a committed spruce spine with matte alabas
 ## Layout
 
 - **Minimum Desktop Footprint**: `980 × 680` px (default launch `1180 × 780` px).
-- **Left Spine (`QFrame#bookSpine`)**: Fixed `336px` width, `18px` padding, `12px` vertical rhythm. Houses compact two-row `FolderDropZone(compact=True)`, compact `CoverWidget(cover_size=92)`, 4 metadata inputs, `Fetch Online Metadata…`, and pinned `#healthCard`.
+- **Left Spine (`QFrame#bookSpine`)**: Fixed `348px` width, `16px` padding, `9px` vertical rhythm. Houses compact two-row `FolderDropZone(compact=True)`, compact `CoverWidget(cover_size=136)`, 4 metadata inputs, `Fetch Online Metadata…`, and pinned `#healthCard`.
 - **Right Workspace (`#workspacePane`)**: Flat `QTabWidget#workspaceTabs` (`setUsesScrollButtons(False)`) with top-right utility corner (`Queue`, `Alignment Settings`, Light/Dark toggle), `#chapterToolbar`, full-height `ChapterTable`, docked `AudioPlayerWidget` (`#playerDeck`), and `#actionFooter`.
 
 ## Elevation & Depth

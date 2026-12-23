@@ -223,7 +223,13 @@ QFrame#bookSpine QPushButton {{
     color: {t["spine_ink"]};
     font-size: 12px;
     font-weight: 600;
-    min-height: 22px;
+    min-height: 20px;
+}}
+
+QFrame#bookSpine QPushButton#spineSmallBtn {{
+    padding: 3px 10px;
+    min-height: 18px;
+    font-size: 11px;
 }}
 
 QFrame#bookSpine QPushButton:hover {{
@@ -537,6 +543,16 @@ QPushButton#accentOutlineBtn {{
     color: {t["accent_tint_ink"]};
 }}
 
+QToolButton#smartAlignBtn {{
+    padding: 5px 26px 5px 12px;
+}}
+
+QToolButton#smartAlignBtn::menu-button {{
+    border: none;
+    border-left: 1px solid {t["accent_tint_border"]};
+    width: 18px;
+}}
+
 QToolButton#smartAlignBtn:hover,
 QPushButton#accentOutlineBtn:hover {{
     border-color: {t["accent"]};
@@ -563,6 +579,12 @@ QPushButton#darkModeBtn {{
 QPushButton#darkModeBtn:hover {{
     background-color: {t["hover_bg"]};
     border-color: {t["rule_strong"]};
+}}
+
+QPushButton#cornerBtn {{
+    padding: 4px 10px;
+    min-height: 18px;
+    font-size: 12px;
 }}
 
 QPushButton#clearBtn {{
@@ -633,7 +655,7 @@ QTabBar::tab {{
     background: transparent;
     border: none;
     border-bottom: 2px solid transparent;
-    padding: 8px 16px;
+    padding: 10px 16px;
     color: {t["ink_secondary"]};
     font-size: 13px;
     font-weight: 600;

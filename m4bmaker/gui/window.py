@@ -519,14 +519,14 @@ class MainWindow(QMainWindow):
         self._update_controls()
 
     def _build_book_spine(self) -> QFrame:
-        """Left 336px Spruce Buckram spine: Source, Cover, Metadata, Audio Health."""
+        """Left 348px Spruce Buckram spine: Source, Cover, Metadata, Audio Health."""
         spine = QFrame()
         spine.setObjectName("bookSpine")
-        spine.setFixedWidth(336)
+        spine.setFixedWidth(348)
 
         layout = QVBoxLayout(spine)
-        layout.setContentsMargins(18, 18, 18, 18)
-        layout.setSpacing(12)
+        layout.setContentsMargins(16, 14, 16, 14)
+        layout.setSpacing(9)
 
         # Header row: product name + live state pill
         brand_row = QHBoxLayout()
@@ -554,7 +554,7 @@ class MainWindow(QMainWindow):
         layout.addWidget(src_box)
 
         # Cover thumbnail + Browse / URL actions
-        self._cover_widget = CoverWidget(compact=True, cover_size=92)
+        self._cover_widget = CoverWidget(compact=True, cover_size=136)
         self._cover_widget.cover_changed.connect(self._on_cover_changed)
         layout.addWidget(self._cover_widget)
 
@@ -607,7 +607,7 @@ class MainWindow(QMainWindow):
         health_top.addWidget(self._health_status_lbl, 1)
 
         self._health_inspect_btn = QPushButton("Details")
-        self._health_inspect_btn.setFixedHeight(24)
+        self._health_inspect_btn.setObjectName("spineSmallBtn")
         self._health_inspect_btn.setToolTip("Inspect source preflight analysis")
         self._health_inspect_btn.clicked.connect(lambda: self._tabs.setCurrentIndex(2))
         health_top.addWidget(self._health_inspect_btn)
@@ -704,22 +704,24 @@ class MainWindow(QMainWindow):
         # Quick utility controls tucked neatly into the tab header corner
         corner = QWidget()
         corner_layout = QHBoxLayout(corner)
-        corner_layout.setContentsMargins(0, 4, 12, 4)
+        corner_layout.setContentsMargins(0, 2, 12, 2)
         corner_layout.setSpacing(6)
 
         self._queue_btn = QPushButton("Queue")
+        self._queue_btn.setObjectName("cornerBtn")
         self._queue_btn.setToolTip("Open batch queue window (Ctrl+Shift+Q)")
         self._queue_btn.clicked.connect(self._show_queue_window)
         corner_layout.addWidget(self._queue_btn)
 
         self._settings_btn = QPushButton("Alignment Settings")
+        self._settings_btn.setObjectName("cornerBtn")
         self._settings_btn.setToolTip("Configure Whisper Smart Chapter Alignment")
         self._settings_btn.clicked.connect(self._on_stt_settings)
         corner_layout.addWidget(self._settings_btn)
 
         self._dark_btn = QPushButton()
         self._dark_btn.setObjectName("darkModeBtn")
-        self._dark_btn.setFixedSize(30, 30)
+        self._dark_btn.setFixedSize(28, 28)
         self._dark_btn.setIcon(dark_mode_icon(self._dark_mode))
         self._dark_btn.setIconSize(QSize(16, 16))
         self._dark_btn.setToolTip("Toggle Light / Dark theme")

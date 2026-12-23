@@ -148,10 +148,10 @@ class FolderDropZone(QFrame):
             btn_row = QHBoxLayout()
             btn_row.setContentsMargins(0, 0, 0, 0)
             btn_row.setSpacing(6)
-            btn.setFixedHeight(30)
+            btn.setMinimumHeight(32)
             btn_row.addWidget(btn, 1)
             if m4b_btn is not None:
-                m4b_btn.setFixedHeight(30)
+                m4b_btn.setMinimumHeight(32)
                 btn_row.addWidget(m4b_btn, 1)
             outer.addLayout(btn_row)
         else:
@@ -361,7 +361,7 @@ class CoverWidget(QFrame):
         super().__init__(parent)
         self.setAcceptDrops(True)
         self._compact = compact
-        self._SIZE = cover_size if cover_size is not None else (96 if compact else 200)
+        self._SIZE = cover_size if cover_size is not None else (136 if compact else 200)
         self._cover_path: Optional[Path] = None
         self._download_worker: Optional[_CoverDownloadWorker] = None
         self._build()
@@ -386,7 +386,7 @@ class CoverWidget(QFrame):
         if self._compact:
             layout = QHBoxLayout(self)
             layout.setContentsMargins(0, 0, 0, 0)
-            layout.setSpacing(10)
+            layout.setSpacing(12)
             layout.addWidget(self._thumb, 0, Qt.AlignmentFlag.AlignVCenter)
 
             controls = QVBoxLayout()
@@ -395,6 +395,10 @@ class CoverWidget(QFrame):
             self._meta_caption = QLabel("Cover art")
             self._meta_caption.setObjectName("spineFieldLabel")
             controls.addWidget(self._meta_caption)
+            btn.setObjectName("spineSmallBtn")
+            btn.setFixedWidth(96)
+            self._url_btn.setObjectName("spineSmallBtn")
+            self._url_btn.setFixedWidth(96)
             controls.addWidget(btn)
             controls.addWidget(self._url_btn)
             controls.addStretch()
