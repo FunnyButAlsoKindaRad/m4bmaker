@@ -109,7 +109,8 @@ class TestInitialState:
 
     def test_chapters_tab_disabled(self, win):
         w, _ = win
-        assert not w._tabs.isTabEnabled(1)
+        # Empty onboarding canvas is shown initially until a source is loaded.
+        assert w._chapters_stack.currentIndex() == 0
 
     def test_folder_zone_empty(self, win):
         w, _ = win
@@ -148,7 +149,7 @@ class TestFolderLoading:
     def test_chapters_tab_enabled_after_load(self, win, tmp_path):
         w, _ = win
         w._on_load_finished(_make_book(tmp_path))
-        assert w._tabs.isTabEnabled(1)
+        assert w._chapters_stack.currentIndex() == 1
 
     def test_convert_btn_enabled_after_load(self, win, tmp_path):
         w, _ = win
@@ -664,7 +665,8 @@ class TestAnalysisSection:
             channels=Counter({2: 2}),
         )
         w._on_preflight_finished(analysis)
-        assert w._settings_tabs.currentIndex() == 0  # switched to Analysis tab
+        assert w._health_card.property("state") == "ok"
+        assert "Preflight clean" in w._health_status_lbl.text()
 
     def test_analysis_label_updated(self, win):
         from collections import Counter
@@ -686,7 +688,7 @@ class TestAnalysisSection:
         w, _ = win
         analysis = AudioAnalysis(file_count=1, sample_rates=Counter({44100: 1}))
         w._on_preflight_finished(analysis)
-        assert w._settings_tabs.currentIndex() == 0  # Analysis tab active
+        assert w._health_card.property("state") == "ok"
 
         # Simulate folder changed — analysis label should reset
         with patch("m4bmaker.gui.window.LoadWorker") as MockLW:
@@ -837,7 +839,8 @@ class TestUnifiedWorkflow:
         w, _ = win
         _, book = _make_single_m4b_book(tmp_path)
         w._apply_book_to_ui(book)
-        assert not w._settings_tabs.isHidden()
+        assert w._tabs.count() == 3
+        assert w._tabs.tabText(1) == "Encoding / Output"
         assert not w._out_overwrite.isHidden()
 
     def test_on_m4b_loaded_applies_book_and_starts_preflight(self, win, tmp_path):
@@ -2196,3 +2199,60 @@ class TestExtraWindowsCleanup:
         shiboken6.delete(extra)
         w._forget_extra_windows()
         assert extra not in w._extra_windows
+
+
+class TestSpruceBrassDesign:
+    """Verification of the Spruce & Brass tokens, flat studio layout, and duration bars."""
+
+    def test_light_and_dark_tokens_have_matching_keys_and_no_duplicates(self):
+        from m4bmaker.gui.styles import (
+            DARK_STYLESHEET,
+            DARK_TOKENS,
+            LIGHT_TOKENS,
+            STYLESHEET,
+            get_stylesheet,
+            get_theme_tokens,
+        )
+
+        assert set(LIGHT_TOKENS.keys()) == set(DARK_TOKENS.keys())
+        assert get_theme_tokens(False) == LIGHT_TOKENS
+        assert get_theme_tokens(True) == DARK_TOKENS
+        assert get_stylesheet(False) == STYLESHEET
+        assert get_stylesheet(True) == DARK_STYLESHEET
+        assert STYLESHEET.count("QProgressBar#sttDownloadProgress {") == 1
+        assert DARK_STYLESHEET.count("QProgressBar#sttDownloadProgress {") == 1
+
+    def test_chapter_durations_populated_and_proportional(self, win, tmp_path):
+        from PySide6.QtCore import Qt
+
+        w, _ = win
+        book = _make_multi_book(tmp_path, n=3)
+        w._apply_book_to_ui(book)
+        assert w._chapter_table.columnCount() == 5
+        assert w._chapter_table.item(0, ChapterTable.COL_DURATION).text() == "0:10"
+        assert w._chapter_table.item(0, ChapterTable.COL_DURATION).data(Qt.ItemDataRole.UserRole) == pytest.approx(1.0)
+        assert w._total_runtime_lbl.text() == "0:00:30"
+
+    def test_preflight_warning_flags_health_card_and_analysis_tab(self, win):
+        from collections import Counter
+        from m4bmaker.preflight import AudioAnalysis
+
+        w, _ = win
+        analysis = AudioAnalysis(
+            file_count=3,
+            sample_rates=Counter({44100: 2, 48000: 1}),
+            channels=Counter({2: 3}),
+            codecs=Counter({"mp3": 3}),
+        )
+        w._on_preflight_finished(analysis)
+        assert w._health_card.property("state") == "warn"
+        assert w._tabs.tabText(2) == "Analysis (!)"
+
+    def test_compact_dropzone_layout_works_inside_spine(self, win, tmp_path):
+        w, _ = win
+        assert w._folder_zone._compact is True
+        f = tmp_path / "book.m4b"
+        f.write_bytes(b"\x00")
+        w._folder_zone.set_path(f)
+        assert w._folder_zone.path() == f
+        assert w._folder_zone._clear_btn.isVisible()

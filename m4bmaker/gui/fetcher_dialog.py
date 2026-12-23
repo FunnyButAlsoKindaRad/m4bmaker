@@ -1,5 +1,6 @@
 from PySide6.QtWidgets import (
     QDialog,
+    QFrame,
     QVBoxLayout,
     QHBoxLayout,
     QGridLayout,
@@ -9,7 +10,6 @@ from PySide6.QtWidgets import (
     QMessageBox,
     QComboBox,
     QDoubleSpinBox,
-    QGroupBox,
 )
 from PySide6.QtCore import Qt
 import urllib.request
@@ -37,10 +37,22 @@ class MetadataFetcherDialog(QDialog):
         }
 
         layout = QVBoxLayout(self)
+        layout.setContentsMargins(16, 16, 16, 16)
+        layout.setSpacing(12)
 
-        # IDs Group
-        id_group = QGroupBox("Identifiers")
-        id_layout = QGridLayout(id_group)
+        # IDs Card
+        id_group = QFrame()
+        id_group.setObjectName("settingsCard")
+        id_outer = QVBoxLayout(id_group)
+        id_outer.setContentsMargins(16, 14, 16, 14)
+        id_outer.setSpacing(10)
+        id_hdr = QLabel("Identifiers")
+        id_hdr.setObjectName("sectionTitle")
+        id_outer.addWidget(id_hdr)
+        id_layout = QGridLayout()
+        id_layout.setVerticalSpacing(8)
+        id_layout.setHorizontalSpacing(10)
+        id_outer.addLayout(id_layout)
 
         id_layout.addWidget(QLabel("Audible ASIN / URL:"), 0, 0)
         self.asin_edit = QLineEdit()
@@ -82,9 +94,19 @@ class MetadataFetcherDialog(QDialog):
 
         layout.addWidget(id_group)
 
-        # Mapping Group
-        map_group = QGroupBox("Apply From Source")
-        map_layout = QGridLayout(map_group)
+        # Mapping Card
+        map_group = QFrame()
+        map_group.setObjectName("settingsCard")
+        map_outer = QVBoxLayout(map_group)
+        map_outer.setContentsMargins(16, 14, 16, 14)
+        map_outer.setSpacing(10)
+        map_hdr = QLabel("Apply From Source")
+        map_hdr.setObjectName("sectionTitle")
+        map_outer.addWidget(map_hdr)
+        map_layout = QGridLayout()
+        map_layout.setVerticalSpacing(8)
+        map_layout.setHorizontalSpacing(10)
+        map_outer.addLayout(map_layout)
 
         map_layout.addWidget(QLabel("General Metadata (Title/Author):"), 0, 0)
         self.meta_combo = QComboBox()
@@ -107,13 +129,15 @@ class MetadataFetcherDialog(QDialog):
 
         # Bottom Buttons
         btn_box = QHBoxLayout()
+        btn_box.setSpacing(8)
         btn_box.addStretch()
-        apply_btn = QPushButton("Fetch & Apply")
         cancel_btn = QPushButton("Cancel")
+        apply_btn = QPushButton("Fetch && Apply")
+        apply_btn.setObjectName("primaryActionBtn")
         apply_btn.clicked.connect(self._apply)
         cancel_btn.clicked.connect(self.reject)
-        btn_box.addWidget(apply_btn)
         btn_box.addWidget(cancel_btn)
+        btn_box.addWidget(apply_btn)
         layout.addLayout(btn_box)
 
     def _on_asin_text_changed(self, text: str) -> None:

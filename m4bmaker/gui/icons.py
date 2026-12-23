@@ -31,15 +31,15 @@ except ImportError:
     QSvgRenderer = None
 
 
+from m4bmaker.gui.styles import DARK_TOKENS, LIGHT_TOKENS
+
 # Painted at this many device pixels per logical pixel so the icon stays crisp
 # on Retina displays and when Qt scales it up into a larger button.
 _SUPERSAMPLE = 4
 
-# These match the `color` declared for QPushButton#darkModeBtn in each theme's
-# stylesheet (styles.py). A painted icon can't inherit the stylesheet's colour
-# the way glyph text did, so the value is mirrored here deliberately.
-_FG_LIGHT = "#4a4a4a"
-_FG_DARK = "#c8c2b8"
+# Mirrored from the active theme tokens in styles.py.
+_FG_LIGHT = LIGHT_TOKENS["ink_secondary"]
+_FG_DARK = DARK_TOKENS["ink_secondary"]
 
 
 def _canvas(size: int) -> QPixmap:
@@ -105,6 +105,70 @@ def sun_icon(color: str, size: int = 16) -> QIcon:
         )
     painter.end()
 
+    return QIcon(pixmap)
+
+
+def split_icon(color: str, size: int = 16) -> QIcon:
+    """Crisp vector chapter-split glyph (two segments divided by a vertical cut)."""
+    pixmap = _canvas(size)
+    extent = float(size)
+    painter = QPainter(pixmap)
+    painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+
+    pen = QPen(QColor(color))
+    pen.setWidthF(max(1.3, extent * 0.1))
+    pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+    painter.setPen(pen)
+
+    # Vertical cut line
+    mid = extent * 0.5
+    painter.drawLine(QPointF(mid, extent * 0.18), QPointF(mid, extent * 0.82))
+    # Left & right chapter bar halves
+    painter.drawLine(QPointF(extent * 0.16, extent * 0.36), QPointF(extent * 0.37, extent * 0.36))
+    painter.drawLine(QPointF(extent * 0.16, extent * 0.64), QPointF(extent * 0.37, extent * 0.64))
+    painter.drawLine(QPointF(extent * 0.63, extent * 0.36), QPointF(extent * 0.84, extent * 0.36))
+    painter.drawLine(QPointF(extent * 0.63, extent * 0.64), QPointF(extent * 0.84, extent * 0.64))
+    painter.end()
+    return QIcon(pixmap)
+
+
+def queue_icon(color: str, size: int = 16) -> QIcon:
+    """Crisp vector stacked-list queue glyph."""
+    pixmap = _canvas(size)
+    extent = float(size)
+    painter = QPainter(pixmap)
+    painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+
+    pen = QPen(QColor(color))
+    pen.setWidthF(max(1.3, extent * 0.1))
+    pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+    painter.setPen(pen)
+
+    for y_frac in (0.28, 0.50, 0.72):
+        y = extent * y_frac
+        painter.drawLine(QPointF(extent * 0.2, y), QPointF(extent * 0.8, y))
+    painter.end()
+    return QIcon(pixmap)
+
+
+def settings_icon(color: str, size: int = 16) -> QIcon:
+    """Crisp vector sliders glyph for settings buttons."""
+    pixmap = _canvas(size)
+    extent = float(size)
+    painter = QPainter(pixmap)
+    painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+
+    pen = QPen(QColor(color))
+    pen.setWidthF(max(1.2, extent * 0.09))
+    pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+    painter.setPen(pen)
+    painter.setBrush(QColor(color))
+
+    for y_frac, knob_x in ((0.30, 0.36), (0.52, 0.68), (0.74, 0.44)):
+        y = extent * y_frac
+        painter.drawLine(QPointF(extent * 0.18, y), QPointF(extent * 0.82, y))
+        painter.drawEllipse(QPointF(extent * knob_x, y), extent * 0.08, extent * 0.08)
+    painter.end()
     return QIcon(pixmap)
 
 

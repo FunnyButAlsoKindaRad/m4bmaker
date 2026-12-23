@@ -14,13 +14,15 @@ import re
 from pathlib import Path
 from typing import Any, Optional
 
-from PySide6.QtCore import QProcess, Qt, QPoint, QThread, QTimer, Signal
+from PySide6.QtCore import QProcess, QRect, Qt, QPoint, QThread, QTimer, Signal
 from PySide6.QtGui import (
+    QBrush,
     QColor,
     QDragEnterEvent,
     QDragLeaveEvent,
     QDropEvent,
     QKeySequence,
+    QPainter,
     QPixmap,
     QShortcut,
     QUndoCommand,
@@ -29,6 +31,7 @@ from PySide6.QtGui import (
 from PySide6.QtWidgets import QLineEdit as _QLineEdit  # for selectAll cast
 from PySide6.QtWidgets import (
     QAbstractItemView,
+    QApplication,
     QCheckBox,
     QDialog,
     QDialogButtonBox,
@@ -43,6 +46,7 @@ from PySide6.QtWidgets import (
     QMenu,
     QMessageBox,
     QPushButton,
+    QStyle,
     QStyledItemDelegate,
     QTableWidget,
     QTableWidgetItem,
@@ -52,17 +56,18 @@ from PySide6.QtWidgets import (
 )
 
 from m4bmaker.gui.icons import load_svg_icon
+from m4bmaker.gui.styles import DARK_TOKENS, LIGHT_TOKENS, get_theme_tokens
 from m4bmaker.gui.svg_icons import UNDO_SVG
 
 from m4bmaker.cover import download_cover
 from m4bmaker.errors import M4BError
 from m4bmaker.utils import get_temp_root
 
-# ── Palette constants used in inline styles ──────────────────────────────────
-_GROUND_WARM = "#ebe6dd"
-_ACCENT = "#c45a2d"
-_RULE = "#d0c9be"
-_INK_MUTED = "#7a7a7a"
+# ── Palette constants mirrored from Spruce & Brass theme tokens ───────────────
+_GROUND_WARM = LIGHT_TOKENS["surface_subtle"]
+_ACCENT = LIGHT_TOKENS["accent"]
+_RULE = LIGHT_TOKENS["rule"]
+_INK_MUTED = LIGHT_TOKENS["ink_muted"]
 
 _THUMB_BASE = ""  # clear drag highlight; normal look handled by QSS
 _THUMB_DRAG = f"border: 2px solid {_ACCENT};"  # drag-over accent border only
@@ -83,29 +88,33 @@ class FolderDropZone(QFrame):
     folder_cleared = Signal()
 
     def __init__(
-        self, parent: Optional[QWidget] = None, *, accept_m4b: bool = False
+        self,
+        parent: Optional[QWidget] = None,
+        *,
+        accept_m4b: bool = False,
+        compact: bool = False,
     ) -> None:
         super().__init__(parent)
         self._accept_m4b = accept_m4b
+        self._compact = compact
         self._m4b_picker_proc: Optional[QProcess] = None
         self.setAcceptDrops(True)
         self._build()
 
     def _build(self) -> None:
-        layout = QHBoxLayout(self)
-        layout.setContentsMargins(12, 0, 12, 0)
-        layout.setSpacing(8)
-
         self._edit = QLineEdit()
         placeholder = (
-            "Drag a folder or audio file here"
-            "  \u00b7  Folder\u2026  \u00b7  Audio File\u2026"
-            if self._accept_m4b
-            else "Drag a folder here or click Folder\u2026"
+            "Drop folder or audio file…"
+            if self._compact
+            else (
+                "Drag a folder or audio file here"
+                "  \u00b7  Folder\u2026  \u00b7  Audio File\u2026"
+                if self._accept_m4b
+                else "Drag a folder here or click Folder\u2026"
+            )
         )
         self._edit.setPlaceholderText(placeholder)
         self._edit.setReadOnly(True)
-        layout.addWidget(self._edit)
 
         self._clear_btn = QPushButton("\u2715")
         self._clear_btn.setFixedSize(26, 26)
@@ -113,22 +122,51 @@ class FolderDropZone(QFrame):
         self._clear_btn.setToolTip("Clear")
         self._clear_btn.setVisible(False)
         self._clear_btn.clicked.connect(self._on_clear_clicked)
-        layout.addWidget(self._clear_btn)
 
         btn = QPushButton("Folder\u2026")
-        btn.setFixedWidth(84)
-        btn.setFixedHeight(34)
         btn.setToolTip("Choose a folder of audio files")
         btn.clicked.connect(self._browse)
-        layout.addWidget(btn)
 
+        m4b_btn: Optional[QPushButton] = None
         if self._accept_m4b:
             m4b_btn = QPushButton("Audio File\u2026")
-            m4b_btn.setFixedWidth(96)
-            m4b_btn.setFixedHeight(34)
             m4b_btn.setToolTip("Choose a single audio file (.m4b, .mp3, .m4a, etc.)")
             m4b_btn.clicked.connect(self._browse_m4b)
-            layout.addWidget(m4b_btn)
+
+        if self._compact:
+            outer = QVBoxLayout(self)
+            outer.setContentsMargins(0, 0, 0, 0)
+            outer.setSpacing(6)
+
+            top_row = QHBoxLayout()
+            top_row.setContentsMargins(0, 0, 0, 0)
+            top_row.setSpacing(6)
+            top_row.addWidget(self._edit, 1)
+            top_row.addWidget(self._clear_btn)
+            outer.addLayout(top_row)
+
+            btn_row = QHBoxLayout()
+            btn_row.setContentsMargins(0, 0, 0, 0)
+            btn_row.setSpacing(6)
+            btn.setFixedHeight(30)
+            btn_row.addWidget(btn, 1)
+            if m4b_btn is not None:
+                m4b_btn.setFixedHeight(30)
+                btn_row.addWidget(m4b_btn, 1)
+            outer.addLayout(btn_row)
+        else:
+            layout = QHBoxLayout(self)
+            layout.setContentsMargins(12, 0, 12, 0)
+            layout.setSpacing(8)
+            layout.addWidget(self._edit)
+            layout.addWidget(self._clear_btn)
+            btn.setFixedWidth(84)
+            btn.setFixedHeight(34)
+            layout.addWidget(btn)
+            if m4b_btn is not None:
+                m4b_btn.setFixedWidth(96)
+                m4b_btn.setFixedHeight(34)
+                layout.addWidget(m4b_btn)
 
     # ── public interface ──────────────────────────────────────────────────────
 
@@ -306,16 +344,24 @@ class _CoverDownloadWorker(QThread):
 
 
 class CoverWidget(QFrame):
-    """100×100 thumbnail + ‘Choose…’ + ‘URL…’ buttons; accepts image drag-and-drop."""
+    """Cover thumbnail + ‘Choose…’ + ‘URL…’ buttons; accepts image drag-and-drop."""
 
     cover_changed = Signal(object)  # Path
 
     _SIZE = 200
     _EXTS = {".jpg", ".jpeg", ".png", ".gif", ".bmp", ".webp"}
 
-    def __init__(self, parent: Optional[QWidget] = None) -> None:
+    def __init__(
+        self,
+        parent: Optional[QWidget] = None,
+        *,
+        compact: bool = False,
+        cover_size: Optional[int] = None,
+    ) -> None:
         super().__init__(parent)
         self.setAcceptDrops(True)
+        self._compact = compact
+        self._SIZE = cover_size if cover_size is not None else (96 if compact else 200)
         self._cover_path: Optional[Path] = None
         self._download_worker: Optional[_CoverDownloadWorker] = None
         self._build()
@@ -323,29 +369,46 @@ class CoverWidget(QFrame):
     def _build(self) -> None:
         self.setObjectName("coverWidget")
         self.setFrameShape(QFrame.Shape.NoFrame)
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(10, 10, 10, 10)
-        layout.setSpacing(6)
-        layout.setAlignment(Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignHCenter)
 
         self._thumb = QLabel()
         self._thumb.setObjectName("coverThumb")
         self._thumb.setFixedSize(self._SIZE, self._SIZE)
         self._thumb.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self._thumb.setText("Cover")
-        layout.addWidget(self._thumb)
+        self._thumb.setText("No Cover")
 
-        btn_width = self._SIZE
         btn = QPushButton("Choose…")
-        btn.setFixedWidth(btn_width)
         btn.clicked.connect(self._browse)
-        layout.addWidget(btn)
 
         self._url_btn = QPushButton("URL…")
-        self._url_btn.setFixedWidth(btn_width)
         self._url_btn.setToolTip("Set cover art from a web URL")
         self._url_btn.clicked.connect(self._browse_url)
-        layout.addWidget(self._url_btn)
+
+        if self._compact:
+            layout = QHBoxLayout(self)
+            layout.setContentsMargins(0, 0, 0, 0)
+            layout.setSpacing(10)
+            layout.addWidget(self._thumb, 0, Qt.AlignmentFlag.AlignVCenter)
+
+            controls = QVBoxLayout()
+            controls.setContentsMargins(0, 0, 0, 0)
+            controls.setSpacing(6)
+            self._meta_caption = QLabel("Cover art")
+            self._meta_caption.setObjectName("spineFieldLabel")
+            controls.addWidget(self._meta_caption)
+            controls.addWidget(btn)
+            controls.addWidget(self._url_btn)
+            controls.addStretch()
+            layout.addLayout(controls, 1)
+        else:
+            layout = QVBoxLayout(self)
+            layout.setContentsMargins(10, 10, 10, 10)
+            layout.setSpacing(6)
+            layout.setAlignment(Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignHCenter)
+            layout.addWidget(self._thumb)
+            btn.setFixedWidth(self._SIZE)
+            self._url_btn.setFixedWidth(self._SIZE)
+            layout.addWidget(btn)
+            layout.addWidget(self._url_btn)
 
     # ── public interface ──────────────────────────────────────────────────────
 
@@ -571,6 +634,66 @@ class _TimeDelegate(QStyledItemDelegate):
         editor.setGeometry(option.rect)
 
 
+class _DurationDelegate(QStyledItemDelegate):
+    """Paints compact duration text alongside a proportional length bar."""
+
+    def __init__(self, table: "ChapterTable") -> None:
+        super().__init__(table)
+        self._table = table
+
+    def paint(self, painter: QPainter, option, index) -> None:  # type: ignore[no-untyped-def]
+        style = (
+            option.widget.style()
+            if option.widget is not None
+            else QApplication.style()
+        )
+        style.drawPrimitive(
+            QStyle.PrimitiveElement.PE_PanelItemViewItem,
+            option,
+            painter,
+            option.widget,
+        )
+
+        text = str(index.data(Qt.ItemDataRole.DisplayRole) or "")
+        ratio = index.data(Qt.ItemDataRole.UserRole)
+        seconds = index.data(Qt.ItemDataRole.UserRole + 1)
+        if not text:
+            return
+
+        tokens = get_theme_tokens(self._table._dark_mode)
+        painter.save()
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+
+        rect = option.rect.adjusted(8, 4, -8, -4)
+        text_rect = QRect(rect.left(), rect.top(), 52, rect.height())
+        selected = bool(option.state & QStyle.StateFlag.State_Selected)
+        painter.setPen(
+            QColor(tokens["selection_ink"] if selected else tokens["ink_secondary"])
+        )
+        painter.drawText(
+            text_rect,
+            int(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter),
+            text,
+        )
+
+        if isinstance(ratio, (int, float)) and ratio > 0:
+            bar_x = text_rect.right() + 6
+            bar_w = max(16, rect.right() - bar_x)
+            bar_y = rect.center().y() - 2
+            track_rect = QRect(bar_x, bar_y, bar_w, 5)
+            painter.setPen(Qt.PenStyle.NoPen)
+            painter.setBrush(QColor(tokens["bar_track"]))
+            painter.drawRoundedRect(track_rect, 2.5, 2.5)
+
+            fill_w = max(3, int(round(bar_w * min(1.0, max(0.0, float(ratio))))))
+            is_short = isinstance(seconds, (int, float)) and 0 < seconds < 15.0
+            fill_color = tokens["warn"] if is_short else tokens["bar_fill"]
+            painter.setBrush(QColor(fill_color))
+            painter.drawRoundedRect(QRect(bar_x, bar_y, fill_w, 5), 2.5, 2.5)
+
+        painter.restore()
+
+
 # ── ChapterTable helpers ─────────────────────────────────────────────────────
 
 
@@ -631,35 +754,50 @@ class ChapterTable(QTableWidget):
     Right-click context menu provides bulk editing tools.
     """
 
-    COL_NUM, COL_TIME, COL_TITLE, COL_UNDO = 0, 1, 2, 3
+    COL_NUM, COL_TIME, COL_TITLE, COL_DURATION, COL_UNDO = 0, 1, 2, 3, 4
 
     def __init__(self, parent: Optional[QWidget] = None) -> None:
-        super().__init__(0, 4, parent)
+        super().__init__(0, 5, parent)
         self._undo_stack = QUndoStack(self)
         self._revert_times: dict[int, float] = {}  # row -> original start_time_s
         self._custom_cues: dict[int, str] = {}  # row -> custom alignment cue phrase
         self._dark_mode = False
+        self._playing_row: int = -1
         self._setup()
 
     def set_dark_mode(self, dark: bool) -> None:
-        """Update icon colors on existing in-row undo buttons."""
+        """Update icon colors and active highlights from Spruce & Brass tokens."""
         self._dark_mode = dark
-        icon_color = "#f0f0f0" if dark else "#1a1a1a"
+        tokens = get_theme_tokens(dark)
+        icon_color = tokens["ink"]
         for r in range(self.rowCount()):
             btn = self.cellWidget(r, self.COL_UNDO)
             if isinstance(btn, QToolButton):
                 btn.setIcon(load_svg_icon(UNDO_SVG, icon_color, 14))
+            num_item = self.item(r, self.COL_NUM)
+            if num_item:
+                num_item.setForeground(QColor(tokens["ink_muted"]))
+            time_item = self.item(r, self.COL_TIME)
+            if time_item:
+                modified = time_item.data(Qt.ItemDataRole.UserRole) is not None
+                time_item.setForeground(
+                    QColor(tokens["accent"] if modified else tokens["ink_secondary"])
+                )
+        if self._playing_row >= 0:
+            self.highlight_playing_chapter(self._playing_row)
 
     def _setup(self) -> None:
-        self.setHorizontalHeaderLabels(["#", "Time", "Title", ""])
+        self.setHorizontalHeaderLabels(["#", "Time", "Title", "Length", ""])
         hh = self.horizontalHeader()
         hh.setSectionResizeMode(self.COL_NUM, QHeaderView.ResizeMode.Fixed)
         hh.setSectionResizeMode(self.COL_TIME, QHeaderView.ResizeMode.Fixed)
         hh.setSectionResizeMode(self.COL_TITLE, QHeaderView.ResizeMode.Stretch)
+        hh.setSectionResizeMode(self.COL_DURATION, QHeaderView.ResizeMode.Fixed)
         hh.setSectionResizeMode(self.COL_UNDO, QHeaderView.ResizeMode.Fixed)
-        self.setColumnWidth(self.COL_NUM, 48)
-        self.setColumnWidth(self.COL_TIME, 90)
-        self.setColumnWidth(self.COL_UNDO, 32)
+        self.setColumnWidth(self.COL_NUM, 44)
+        self.setColumnWidth(self.COL_TIME, 102)
+        self.setColumnWidth(self.COL_DURATION, 132)
+        self.setColumnWidth(self.COL_UNDO, 34)
 
         self.verticalHeader().setVisible(False)
         self.setAlternatingRowColors(True)
@@ -671,6 +809,7 @@ class ChapterTable(QTableWidget):
         )
         self.setItemDelegateForColumn(self.COL_TITLE, _TitleDelegate(self))
         self.setItemDelegateForColumn(self.COL_TIME, _TimeDelegate(self))
+        self.setItemDelegateForColumn(self.COL_DURATION, _DurationDelegate(self))
         self.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.customContextMenuRequested.connect(self._show_context_menu)
 
@@ -683,10 +822,12 @@ class ChapterTable(QTableWidget):
     def populate(self, chapters: list[Any]) -> None:
         """Replace table contents with *chapters*."""
         was_blocked = self.blockSignals(True)
+        tokens = get_theme_tokens(self._dark_mode)
         try:
             self._undo_stack.clear()
             self._revert_times.clear()
             self._custom_cues.clear()
+            self._playing_row = -1
             self.setRowCount(0)
             for ch in chapters:
                 row = self.rowCount()
@@ -696,7 +837,7 @@ class ChapterTable(QTableWidget):
                 n = QTableWidgetItem(str(ch.index))
                 n.setFlags(Qt.ItemFlag.ItemIsSelectable | Qt.ItemFlag.ItemIsEnabled)
                 n.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
-                n.setForeground(QColor(_INK_MUTED))
+                n.setForeground(QColor(tokens["ink_muted"]))
                 self.setItem(row, self.COL_NUM, n)
 
                 # Column 1 — start time (editable via _TimeDelegate)
@@ -707,7 +848,7 @@ class ChapterTable(QTableWidget):
                     | Qt.ItemFlag.ItemIsEnabled
                     | Qt.ItemFlag.ItemIsEditable
                 )
-                ti.setForeground(QColor(_INK_MUTED))
+                ti.setForeground(QColor(tokens["ink_secondary"]))
                 ti.setData(Qt.ItemDataRole.UserRole, None)  # None = unmodified
                 self.setItem(row, self.COL_TIME, ti)
 
@@ -720,10 +861,42 @@ class ChapterTable(QTableWidget):
                 )
                 self.setItem(row, self.COL_TITLE, title_item)
 
-                # Column 3 — Undo button placeholder
+                # Column 3 — proportional chapter length (read-only)
+                dur_item = QTableWidgetItem("")
+                dur_item.setFlags(Qt.ItemFlag.ItemIsSelectable | Qt.ItemFlag.ItemIsEnabled)
+                self.setItem(row, self.COL_DURATION, dur_item)
+
+                # Column 4 — Undo button placeholder
                 undo_item = QTableWidgetItem("")
                 undo_item.setFlags(Qt.ItemFlag.ItemIsSelectable | Qt.ItemFlag.ItemIsEnabled)
                 self.setItem(row, self.COL_UNDO, undo_item)
+        finally:
+            self.blockSignals(was_blocked)
+
+    def set_durations(self, durations_s: list[float]) -> None:
+        """Populate length labels and relative duration bars for current rows."""
+        max_dur = max((d for d in durations_s if d > 0), default=0.0)
+        was_blocked = self.blockSignals(True)
+        try:
+            for row in range(self.rowCount()):
+                item = self.item(row, self.COL_DURATION)
+                if item is None:
+                    item = QTableWidgetItem("")
+                    item.setFlags(Qt.ItemFlag.ItemIsSelectable | Qt.ItemFlag.ItemIsEnabled)
+                    self.setItem(row, self.COL_DURATION, item)
+                dur = durations_s[row] if row < len(durations_s) else 0.0
+                if dur > 0:
+                    total_s = int(round(dur))
+                    h, rem = divmod(total_s, 3600)
+                    m, s = divmod(rem, 60)
+                    label = f"{h}:{m:02d}:{s:02d}" if h else f"{m}:{s:02d}"
+                    item.setText(label)
+                    item.setData(Qt.ItemDataRole.UserRole, dur / max_dur if max_dur > 0 else 0.0)
+                    item.setData(Qt.ItemDataRole.UserRole + 1, dur)
+                else:
+                    item.setText("")
+                    item.setData(Qt.ItemDataRole.UserRole, 0.0)
+                    item.setData(Qt.ItemDataRole.UserRole + 1, 0.0)
         finally:
             self.blockSignals(was_blocked)
 
@@ -741,8 +914,8 @@ class ChapterTable(QTableWidget):
         # Place undo tool button in COL_UNDO
         btn = QToolButton(self)
         btn.setToolTip(f"Revert to pre-aligned time ({_ms_to_display(int(old_time_s * 1000))})")
-        icon_color = "#f0f0f0" if self._dark_mode else "#1a1a1a"
-        btn.setIcon(load_svg_icon(UNDO_SVG, icon_color, 14))
+        tokens = get_theme_tokens(self._dark_mode)
+        btn.setIcon(load_svg_icon(UNDO_SVG, tokens["ink"], 14))
         btn.setStyleSheet(
             "QToolButton { border: none; background: transparent; padding: 2px; border-radius: 3px; }"
             "QToolButton:hover { background: rgba(128, 128, 128, 0.25); }"
@@ -760,13 +933,14 @@ class ChapterTable(QTableWidget):
         """Prepend Chapter 0 at row 0 (start time 0:00:00.000) and shift undo states."""
         self._revert_times = {r + 1: t for r, t in self._revert_times.items()}
         self._custom_cues = {r + 1: c for r, c in self._custom_cues.items()}
+        tokens = get_theme_tokens(self._dark_mode)
         self.insertRow(0)
 
         # Column 0 — chapter number (read-only)
         n = QTableWidgetItem(str(ch_index))
         n.setFlags(Qt.ItemFlag.ItemIsSelectable | Qt.ItemFlag.ItemIsEnabled)
         n.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
-        n.setForeground(QColor(_INK_MUTED))
+        n.setForeground(QColor(tokens["ink_muted"]))
         self.setItem(0, self.COL_NUM, n)
 
         # Column 1 — start time (0:00:00.000)
@@ -776,7 +950,7 @@ class ChapterTable(QTableWidget):
             | Qt.ItemFlag.ItemIsEnabled
             | Qt.ItemFlag.ItemIsEditable
         )
-        ti.setForeground(QColor(_INK_MUTED))
+        ti.setForeground(QColor(tokens["accent"]))
         ti.setData(Qt.ItemDataRole.UserRole, 0)
         self.setItem(0, self.COL_TIME, ti)
 
@@ -789,7 +963,12 @@ class ChapterTable(QTableWidget):
         )
         self.setItem(0, self.COL_TITLE, title_item)
 
-        # Column 3 — Undo button placeholder
+        # Column 3 — duration placeholder
+        dur_item = QTableWidgetItem("")
+        dur_item.setFlags(Qt.ItemFlag.ItemIsSelectable | Qt.ItemFlag.ItemIsEnabled)
+        self.setItem(0, self.COL_DURATION, dur_item)
+
+        # Column 4 — Undo button placeholder
         undo_item = QTableWidgetItem("")
         undo_item.setFlags(Qt.ItemFlag.ItemIsSelectable | Qt.ItemFlag.ItemIsEnabled)
         self.setItem(0, self.COL_UNDO, undo_item)
@@ -816,6 +995,9 @@ class ChapterTable(QTableWidget):
         old_time_s = self._revert_times.pop(row)
         old_ms = int(old_time_s * 1000)
         self._do_set_time(row, old_ms)
+        time_item = self.item(row, self.COL_TIME)
+        if time_item:
+            time_item.setForeground(QColor(get_theme_tokens(self._dark_mode)["ink_secondary"]))
         self.removeCellWidget(row, self.COL_UNDO)
         self.chapter_reverted.emit(row, old_time_s)
 
@@ -838,11 +1020,13 @@ class ChapterTable(QTableWidget):
                 item.setToolTip("")
 
     def highlight_playing_chapter(self, row: int) -> None:
-        """Highlight the currently playing chapter."""
-        from PySide6.QtGui import QColor, QBrush
-        
+        """Highlight the currently playing chapter using Spruce & Brass tokens."""
+        self._playing_row = row
         normal_bg = QBrush()
-        highlight_bg = QBrush(QColor(0, 120, 215, 40)) # Subtle blue tint
+        tokens = get_theme_tokens(self._dark_mode)
+        tint = QColor(tokens["bar_fill"])
+        tint.setAlpha(38 if self._dark_mode else 24)
+        highlight_bg = QBrush(tint)
 
         for r in range(self.rowCount()):
             bg = highlight_bg if r == row else normal_bg
@@ -883,10 +1067,15 @@ class ChapterTable(QTableWidget):
     def _do_set_time(self, row: int, ms: int) -> None:
         """Apply a time change without pushing to the undo stack."""
         ts = _ms_to_display(ms)
-        item = self.item(row, self.COL_TIME)
+        item = self._table_time_item(row)
         if item:
             item.setText(ts)
             item.setData(Qt.ItemDataRole.UserRole, ms)
+            tokens = get_theme_tokens(self._dark_mode)
+            item.setForeground(QColor(tokens["accent"]))
+
+    def _table_time_item(self, row: int) -> Optional[QTableWidgetItem]:
+        return self.item(row, self.COL_TIME)
 
     def _snapshot_titles(self) -> list[str]:
         """Return current title text for every row."""
@@ -1120,7 +1309,8 @@ class FindReplaceDialog(QDialog):
 
     def _build(self) -> None:
         layout = QVBoxLayout(self)
-        layout.setSpacing(10)
+        layout.setContentsMargins(16, 16, 16, 16)
+        layout.setSpacing(12)
 
         form = QFormLayout()
         form.setVerticalSpacing(8)
@@ -1144,6 +1334,10 @@ class FindReplaceDialog(QDialog):
         buttons = QDialogButtonBox(
             QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
         )
+        ok_btn = buttons.button(QDialogButtonBox.StandardButton.Ok)
+        if ok_btn is not None:
+            ok_btn.setText("Replace All")
+            ok_btn.setObjectName("primaryActionBtn")
         buttons.accepted.connect(self.accept)
         buttons.rejected.connect(self.reject)
         layout.addWidget(buttons)

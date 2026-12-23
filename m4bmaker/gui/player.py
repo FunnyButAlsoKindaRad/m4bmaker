@@ -17,6 +17,7 @@ from typing import Optional
 from PySide6.QtCore import Qt, QTimer, QUrl, Signal
 from PySide6.QtMultimedia import QAudioOutput, QMediaPlayer
 from PySide6.QtWidgets import (
+    QFrame,
     QHBoxLayout,
     QLabel,
     QPushButton,
@@ -41,7 +42,7 @@ def _fmt_ms(ms: int) -> str:
     return f"{m}:{sec:02d}.{millis:03d}"
 
 
-class AudioPlayerWidget(QWidget):
+class AudioPlayerWidget(QFrame):
     position_changed = Signal(int)
     """Play/Pause + seek slider + time readout for audio preview.
 
@@ -56,6 +57,7 @@ class AudioPlayerWidget(QWidget):
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
+        self.setObjectName("playerDeck")
 
         self._player = QMediaPlayer()
         self._audio_out = QAudioOutput()
@@ -75,22 +77,19 @@ class AudioPlayerWidget(QWidget):
         # ── buttons ──────────────────────────────────────────────────────────
         self._rw_btn = QPushButton()
         self._rw_btn.setObjectName("playerRwBtn")
-        self._rw_btn.setStyleSheet("padding: 2px 0px 0px 0px; min-width: 40px; min-height: 40px; max-width: 40px; max-height: 40px;")
-        self._rw_btn.setFixedSize(40, 40)
+        self._rw_btn.setFixedSize(34, 34)
         self._rw_btn.setToolTip("Rewind 15s")
         self._rw_btn.clicked.connect(lambda: self.seek_relative(-15000))
 
         self._play_btn = QPushButton(_ICON_PLAY)
         self._play_btn.setObjectName("playerPlayBtn")
-        self._play_btn.setStyleSheet("padding: 0px; min-width: 46px; min-height: 46px; max-width: 46px; max-height: 46px;")
-        self._play_btn.setFixedSize(46, 46)
+        self._play_btn.setFixedSize(40, 40)
         self._play_btn.setToolTip("Play / Pause")
         self._play_btn.clicked.connect(self._toggle_play)
 
         self._ff_btn = QPushButton()
         self._ff_btn.setObjectName("playerFfBtn")
-        self._ff_btn.setStyleSheet("padding: 2px 0px 0px 0px; min-width: 40px; min-height: 40px; max-width: 40px; max-height: 40px;")
-        self._ff_btn.setFixedSize(40, 40)
+        self._ff_btn.setFixedSize(34, 34)
         self._ff_btn.setToolTip("Fast Forward 15s")
         self._ff_btn.clicked.connect(lambda: self.seek_relative(15000))
 
@@ -102,43 +101,45 @@ class AudioPlayerWidget(QWidget):
         self._slider.sliderReleased.connect(self._on_slider_released)
         self._slider.sliderMoved.connect(self._player.setPosition)
 
-        # ── time label ────────────────────────────────────────────────────────
+        # ── track & time labels ───────────────────────────────────────────────
+        self._now_playing_lbl = QLabel("Ready to preview chapters")
+        self._now_playing_lbl.setObjectName("sectionHint")
+
         self._time_lbl = QLabel("—:—— / —:——")
-        self._time_lbl.setStyleSheet(
-            "font-size: 11px; color: #7a7a7a; background: transparent;"
-        )
+        self._time_lbl.setObjectName("monoLabel")
         self._time_lbl.setAlignment(
             Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter
         )
 
-        # ── layout ────────────────────────────────────────────────────────────
-        # Top Row (Time Readout right-aligned)
-        top_row = QHBoxLayout()
-        top_row.setContentsMargins(0, 0, 0, 0)
-        top_row.addStretch()
-        top_row.addWidget(self._time_lbl)
-
-        # Middle Row (Progress bar)
-        mid_row = QHBoxLayout()
-        mid_row.setContentsMargins(0, 0, 0, 0)
-        mid_row.addWidget(self._slider, stretch=1)
-
-        # Bottom Row (Transport buttons)
+        # ── docked single-deck layout ─────────────────────────────────────────
+        # Keep transport_layout indices intact so MainWindow can insert
+        # previous/next chapter buttons at positions 1 and 5 cleanly.
         self._transport_layout = QHBoxLayout()
         self._transport_layout.setContentsMargins(0, 0, 0, 0)
-        self._transport_layout.setSpacing(12)
-        self._transport_layout.addStretch()
+        self._transport_layout.setSpacing(6)
+        self._transport_layout.addSpacing(0)
         self._transport_layout.addWidget(self._rw_btn)
         self._transport_layout.addWidget(self._play_btn)
         self._transport_layout.addWidget(self._ff_btn)
-        self._transport_layout.addStretch()
+        self._transport_layout.addSpacing(0)
 
-        outer = QVBoxLayout(self)
-        outer.setContentsMargins(0, 4, 0, 0)
-        outer.setSpacing(4)
-        outer.addLayout(top_row)
-        outer.addLayout(mid_row)
-        outer.addLayout(self._transport_layout)
+        scrubber_meta = QHBoxLayout()
+        scrubber_meta.setContentsMargins(0, 0, 0, 0)
+        scrubber_meta.setSpacing(8)
+        scrubber_meta.addWidget(self._now_playing_lbl, 1)
+        scrubber_meta.addWidget(self._time_lbl, 0)
+
+        scrubber_col = QVBoxLayout()
+        scrubber_col.setContentsMargins(0, 0, 0, 0)
+        scrubber_col.setSpacing(4)
+        scrubber_col.addLayout(scrubber_meta)
+        scrubber_col.addWidget(self._slider)
+
+        outer = QHBoxLayout(self)
+        outer.setContentsMargins(16, 10, 16, 10)
+        outer.setSpacing(14)
+        outer.addLayout(self._transport_layout, 0)
+        outer.addLayout(scrubber_col, 1)
 
         # ── player signals ────────────────────────────────────────────────────
         self._player.positionChanged.connect(self._on_position_changed)
@@ -267,24 +268,29 @@ class AudioPlayerWidget(QWidget):
         new_pos = max(0, min(self._player.position() + offset_ms, self._player.duration()))
         self._player.setPosition(new_pos)
 
+    def set_now_playing(self, title: str) -> None:
+        """Update the docked deck track label."""
+        text = f"Previewing: {title}" if title else "Ready to preview chapters"
+        self._now_playing_lbl.setText(text)
+
     def set_dark_mode(self, dark_mode: bool) -> None:
-        """Update SVG icons for buttons."""
+        """Update SVG icons for transport buttons from active Spruce & Brass tokens."""
         from PySide6.QtCore import QSize
         from m4bmaker.gui.icons import load_svg_icon
+        from m4bmaker.gui.styles import get_theme_tokens
         from m4bmaker.gui.svg_icons import PLAY_SVG, PAUSE_SVG, REWIND_SVG, FAST_FORWARD_SVG
-        
-        color = "#f0f0f0" if dark_mode else "#1a1a1a"
-        
-        # We store SVG strings in instance so _update_buttons can toggle Play/Pause
-        self._color = color
-        
-        # Default states
-        self._rw_btn.setIcon(load_svg_icon(REWIND_SVG, color, 24))
-        self._rw_btn.setIconSize(QSize(24, 24))
-        
-        self._ff_btn.setIcon(load_svg_icon(FAST_FORWARD_SVG, color, 24))
-        self._ff_btn.setIconSize(QSize(24, 24))
-        
+
+        tokens = get_theme_tokens(dark_mode)
+        btn_color = tokens["player_btn_fg"]
+        play_color = tokens["player_play_fg"]
+
+        self._color = play_color
+        self._rw_btn.setIcon(load_svg_icon(REWIND_SVG, btn_color, 18))
+        self._rw_btn.setIconSize(QSize(18, 18))
+
+        self._ff_btn.setIcon(load_svg_icon(FAST_FORWARD_SVG, btn_color, 18))
+        self._ff_btn.setIconSize(QSize(18, 18))
+
         self._update_buttons(self._player.playbackState())
 
     # ── internal slots ────────────────────────────────────────────────────────
@@ -322,8 +328,8 @@ class AudioPlayerWidget(QWidget):
             from m4bmaker.gui.icons import load_svg_icon
             from m4bmaker.gui.svg_icons import PLAY_SVG, PAUSE_SVG
             svg = PAUSE_SVG if playing else PLAY_SVG
-            self._play_btn.setIcon(load_svg_icon(svg, self._color, 28))
-            self._play_btn.setIconSize(QSize(28, 28))
+            self._play_btn.setIcon(load_svg_icon(svg, self._color, 18))
+            self._play_btn.setIconSize(QSize(18, 18))
             self._play_btn.setText("") # Remove text if SVG is used
             self._play_btn.update()
             self._play_btn.setToolTip("Pause" if playing else "Play")

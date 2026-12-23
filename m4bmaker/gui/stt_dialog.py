@@ -16,13 +16,14 @@ from PySide6.QtWidgets import (
     QDoubleSpinBox,
     QFileDialog,
     QFormLayout,
-    QGroupBox,
+    QFrame,
     QHBoxLayout,
     QLabel,
     QLineEdit,
     QMessageBox,
     QProgressBar,
     QPushButton,
+    QScrollArea,
     QSlider,
     QSpinBox,
     QTabWidget,
@@ -32,6 +33,7 @@ from PySide6.QtWidgets import (
 
 from m4bmaker.gui import prefs
 from m4bmaker.gui.icons import load_svg_icon
+from m4bmaker.gui.styles import LIGHT_TOKENS
 from m4bmaker.gui.svg_icons import CHECK_SVG, PASTE_SVG, QUESTION_MARK_SVG
 from m4bmaker.stt.models import (
     DEFAULT_MODEL,
@@ -60,7 +62,7 @@ class InfoIcon(QLabel):
         self._update_icon(hover=False)
 
     def _update_icon(self, hover: bool) -> None:
-        color = "#2196f3" if hover else "#9a9a9a"
+        color = LIGHT_TOKENS["accent"] if hover else LIGHT_TOKENS["ink_muted"]
         icon = load_svg_icon(QUESTION_MARK_SVG, color, 14)
         self.setPixmap(icon.pixmap(14, 14))
 
@@ -73,9 +75,23 @@ class InfoIcon(QLabel):
         super().leaveEvent(event)
 
 
+def _make_settings_card(title: str) -> tuple[QFrame, QVBoxLayout]:
+    """Create a clean Spruce & Brass section card with a bold header."""
+    card = QFrame()
+    card.setObjectName("settingsCard")
+    lay = QVBoxLayout(card)
+    lay.setContentsMargins(16, 14, 16, 14)
+    lay.setSpacing(10)
+    hdr = QLabel(title)
+    hdr.setObjectName("sectionTitle")
+    lay.addWidget(hdr)
+    return card, lay
+
+
 def _make_field_label(text: str, tooltip: str) -> QWidget:
     """Label combined with a hoverable info icon for QFormLayout rows."""
     w = QWidget()
+    w.setObjectName("transparentRow")
     lay = QHBoxLayout(w)
     lay.setContentsMargins(0, 0, 0, 0)
     lay.setSpacing(4)
@@ -90,6 +106,7 @@ def _make_field_label(text: str, tooltip: str) -> QWidget:
 def _make_checkbox_with_info(checkbox: QCheckBox, tooltip: str) -> QWidget:
     """Checkbox combined with a hoverable info icon."""
     w = QWidget()
+    w.setObjectName("transparentRow")
     lay = QHBoxLayout(w)
     lay.setContentsMargins(0, 0, 0, 0)
     lay.setSpacing(6)
@@ -126,7 +143,7 @@ class SttSettingsDialog(QDialog):
     def __init__(self, parent: Optional[QWidget] = None) -> None:
         super().__init__(parent)
         self.setWindowTitle("Smart Chapter Alignment Settings")
-        self.setMinimumWidth(540)
+        self.setMinimumWidth(600)
         self._download_worker: Optional[ModelDownloadWorker] = None
         self._setup_ui()
         self._refresh_model_combo()
@@ -134,19 +151,20 @@ class SttSettingsDialog(QDialog):
 
     def _setup_ui(self) -> None:
         main_layout = QVBoxLayout(self)
+        main_layout.setContentsMargins(16, 16, 16, 16)
         main_layout.setSpacing(12)
 
         self._tabs = QTabWidget(self)
+        self._tabs.setUsesScrollButtons(False)
 
         # ── Tab 1: Standard Settings (Plug & Play) ───────────────────────────
         standard_tab = QWidget()
         standard_layout = QVBoxLayout(standard_tab)
-        standard_layout.setSpacing(10)
+        standard_layout.setContentsMargins(10, 12, 10, 10)
+        standard_layout.setSpacing(12)
 
-        # 1. Speech-to-Text Model Group
-        model_group = QGroupBox("Speech-to-Text Model")
-        model_layout = QVBoxLayout(model_group)
-        model_layout.setSpacing(8)
+        # 1. Speech-to-Text Model Card
+        model_group, model_layout = _make_settings_card("Speech-to-Text Model")
 
         row_model = QHBoxLayout()
         row_model.addWidget(QLabel("Active Model:"))
@@ -171,7 +189,7 @@ class SttSettingsDialog(QDialog):
         status_row.addWidget(self._dl_btn)
 
         self._del_btn = QPushButton("Delete")
-        self._del_btn.setStyleSheet("color: #d9534f;")
+        self._del_btn.setObjectName("dangerBtn")
         self._del_btn.clicked.connect(self._on_delete_clicked)
         status_row.addWidget(self._del_btn)
         model_layout.addLayout(status_row)
@@ -186,10 +204,11 @@ class SttSettingsDialog(QDialog):
 
         standard_layout.addWidget(model_group)
 
-        # 2. Alignment Parameters Group
-        align_group = QGroupBox("Alignment & Search Parameters")
-        align_form = QFormLayout(align_group)
+        # 2. Alignment Parameters Card
+        align_group, align_card_lay = _make_settings_card("Alignment & Search Parameters")
+        align_form = QFormLayout()
         align_form.setVerticalSpacing(8)
+        align_card_lay.addLayout(align_form)
 
         # Search window radius
         window_box = QHBoxLayout()
@@ -257,10 +276,11 @@ class SttSettingsDialog(QDialog):
 
         standard_layout.addWidget(align_group)
 
-        # 3. Pre-Chapter Lead-in (Chapter 0) Group
-        lead_group = QGroupBox("Opening Lead-in (Chapter 0)")
-        lead_form = QFormLayout(lead_group)
+        # 3. Pre-Chapter Lead-in (Chapter 0) Card
+        lead_group, lead_card_lay = _make_settings_card("Opening Lead-in (Chapter 0)")
+        lead_form = QFormLayout()
         lead_form.setVerticalSpacing(8)
+        lead_card_lay.addLayout(lead_form)
 
         self._auto_pre_check = QCheckBox("Auto-create preceding chapter if Chapter 1 starts after audio begins")
         self._auto_pre_check.setChecked(
@@ -300,12 +320,13 @@ class SttSettingsDialog(QDialog):
         # ── Tab 2: Advanced & Custom Models (Tinkerers) ──────────────────────
         adv_tab = QWidget()
         adv_layout = QVBoxLayout(adv_tab)
-        adv_layout.setSpacing(10)
+        adv_layout.setContentsMargins(10, 12, 10, 10)
+        adv_layout.setSpacing(12)
 
         # 1. Models Storage & Local Discovery
-        storage_group = QGroupBox("Models Directory & Local Folder Scan")
-        storage_layout = QVBoxLayout(storage_group)
-        storage_layout.setSpacing(8)
+        storage_group, storage_layout = _make_settings_card(
+            "Models Directory & Local Folder Scan"
+        )
 
         dir_row = QHBoxLayout()
         dir_row.addWidget(QLabel("Folder:"))
@@ -334,9 +355,7 @@ class SttSettingsDialog(QDialog):
         adv_layout.addWidget(storage_group)
 
         # 2. Custom Hugging Face Model Download
-        hf_group = QGroupBox("Download Custom Hugging Face Model")
-        hf_layout = QVBoxLayout(hf_group)
-        hf_layout.setSpacing(8)
+        hf_group, hf_layout = _make_settings_card("Download Custom Hugging Face Model")
 
         hf_row = QHBoxLayout()
         hf_row.addWidget(QLabel("Repo ID:"))
@@ -389,9 +408,12 @@ class SttSettingsDialog(QDialog):
         adv_layout.addWidget(hf_group)
 
         # 3. Custom Heading Keywords & Speech Biasing
-        cue_group = QGroupBox("Chapter Heading Keywords & Cue Recognition")
-        cue_form = QFormLayout(cue_group)
+        cue_group, cue_card_lay = _make_settings_card(
+            "Chapter Heading Keywords & Cue Recognition"
+        )
+        cue_form = QFormLayout()
         cue_form.setVerticalSpacing(8)
+        cue_card_lay.addLayout(cue_form)
 
         self._keywords_edit = QLineEdit(str(prefs.get("stt_heading_keywords") or "chronicle, book, act, section, canto"))
         cue_form.addRow(
@@ -420,9 +442,10 @@ class SttSettingsDialog(QDialog):
         adv_layout.addWidget(cue_group)
 
         # 4. Advanced Silence Detection Tuning
-        silence_group = QGroupBox("Silence Detection Tuning")
-        silence_form = QFormLayout(silence_group)
+        silence_group, silence_card_lay = _make_settings_card("Silence Detection Tuning")
+        silence_form = QFormLayout()
         silence_form.setVerticalSpacing(8)
+        silence_card_lay.addLayout(silence_form)
 
         self._noise_spin = QSpinBox()
         self._noise_spin.setRange(-60, -15)
@@ -453,7 +476,7 @@ class SttSettingsDialog(QDialog):
 
         adv_layout.addWidget(silence_group)
         adv_layout.addStretch()
-        self._tabs.addTab(adv_tab, "Advanced & Custom Models")
+        self._tabs.addTab(adv_tab, "Advanced / Custom Models")
 
         main_layout.addWidget(self._tabs)
 
@@ -472,6 +495,7 @@ class SttSettingsDialog(QDialog):
         bottom_row.addWidget(cancel_btn)
 
         save_btn = QPushButton("Save Settings")
+        save_btn.setObjectName("primaryActionBtn")
         save_btn.setDefault(True)
         save_btn.clicked.connect(self._on_save)
         bottom_row.addWidget(save_btn)

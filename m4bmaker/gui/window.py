@@ -61,6 +61,8 @@ from PySide6.QtWidgets import (
     QPushButton,
     QRadioButton,
     QScrollArea,
+    QSizePolicy,
+    QStackedWidget,
     QTabWidget,
     QToolButton,
     QVBoxLayout,
@@ -70,8 +72,13 @@ from PySide6.QtWidgets import (
 from m4bmaker import __version__
 from m4bmaker.models import Book, Chapter, PipelineResult
 from m4bmaker.gui.player import AudioPlayerWidget
-from m4bmaker.gui.icons import dark_mode_icon
-from m4bmaker.gui.styles import get_stylesheet
+from m4bmaker.gui.icons import (
+    dark_mode_icon,
+    queue_icon,
+    settings_icon,
+    split_icon,
+)
+from m4bmaker.gui.styles import get_stylesheet, get_theme_tokens
 from m4bmaker.gui.widgets import ChapterTable, CoverWidget, FolderDropZone
 from m4bmaker.gui.worker import (
     AlignWorker,
@@ -133,11 +140,18 @@ def _sageframe_pixmap(size: int = 16) -> QPixmap:
 
 def _muted_label(text: str) -> QLabel:
     lbl = QLabel(text)
-    lbl.setStyleSheet("color: #7a7a7a; font-size: 12px; background: transparent;")
+    lbl.setObjectName("sectionHint")
     return lbl
 
 
-# Index of the primary Book & Export tab.
+def _format_hms(seconds: float) -> str:
+    total_s = max(0, int(round(seconds)))
+    h, rem = divmod(total_s, 3600)
+    m, s = divmod(rem, 60)
+    return f"{h}:{m:02d}:{s:02d}"
+
+
+# Index of the primary workspace tab (Chapters).
 _MODE_TAB_INDEX = 0
 
 
@@ -145,9 +159,9 @@ class MainWindow(QMainWindow):
     def __init__(self) -> None:
         super().__init__()
         self.setWindowTitle("m4Bookmaker")
-        self.setMinimumWidth(760)
-        self.setMinimumHeight(520)
-        self.resize(775, 800)
+        self.setMinimumWidth(980)
+        self.setMinimumHeight(680)
+        self.resize(1180, 780)
         self._dark_mode = False
 
         self._book: Optional[Book] = None
@@ -310,33 +324,42 @@ class MainWindow(QMainWindow):
     def _toggle_dark_mode(self) -> None:
         self._dark_mode = self._dark_action.isChecked()
         _prefs_set("dark_mode", self._dark_mode)
-        # Setting the application stylesheet forces Qt to re-polish every
-        # live widget in the process — skip it when nothing changed (e.g. a
-        # second window opening in the already-active mode).
         app = QApplication.instance()
         stylesheet = get_stylesheet(self._dark_mode)
         if app.styleSheet() != stylesheet:
             app.setStyleSheet(stylesheet)
+        tokens = get_theme_tokens(self._dark_mode)
+        icon_ink = tokens["ink"]
+        icon_sec = tokens["ink_secondary"]
         if hasattr(self, "_dark_btn"):
             self._dark_btn.setIcon(dark_mode_icon(self._dark_mode))
+        if hasattr(self, "_queue_btn"):
+            self._queue_btn.setIcon(queue_icon(icon_sec, 15))
+        if hasattr(self, "_settings_btn"):
+            self._settings_btn.setIcon(settings_icon(icon_sec, 15))
+        if hasattr(self, "_split_btn"):
+            self._split_btn.setIcon(split_icon(icon_ink, 15))
+        if hasattr(self, "_add_to_queue_btn"):
+            self._add_to_queue_btn.setIcon(queue_icon(icon_ink, 14))
         if self._queue_window is not None:
             self._queue_window.apply_stylesheet(self._dark_mode)
         if hasattr(self, "_player"):
             self._player.set_dark_mode(self._dark_mode)
             from m4bmaker.gui.icons import load_svg_icon
             from m4bmaker.gui.svg_icons import PREVIOUS_CHAPTER_SVG, NEXT_CHAPTER_SVG
-            from PySide6.QtCore import QSize
-            color = "#f0f0f0" if self._dark_mode else "#1a1a1a"
+            ch_color = tokens["player_btn_fg"]
             if hasattr(self, "_ch_prev_btn"):
-                self._ch_prev_btn.setIcon(load_svg_icon(PREVIOUS_CHAPTER_SVG, color, 20))
-                self._ch_prev_btn.setIconSize(QSize(20, 20))
+                self._ch_prev_btn.setIcon(load_svg_icon(PREVIOUS_CHAPTER_SVG, ch_color, 16))
+                self._ch_prev_btn.setIconSize(QSize(16, 16))
             if hasattr(self, "_ch_next_btn"):
-                self._ch_next_btn.setIcon(load_svg_icon(NEXT_CHAPTER_SVG, color, 20))
-                self._ch_next_btn.setIconSize(QSize(20, 20))
+                self._ch_next_btn.setIcon(load_svg_icon(NEXT_CHAPTER_SVG, ch_color, 16))
+                self._ch_next_btn.setIconSize(QSize(16, 16))
         if hasattr(self, "_smart_align_btn"):
             from m4bmaker.gui.icons import load_svg_icon
             from m4bmaker.gui.svg_icons import WAND_SVG
-            self._smart_align_btn.setIcon(load_svg_icon(WAND_SVG, "#f0f0f0" if self._dark_mode else "#1a1a1a", 16))
+            self._smart_align_btn.setIcon(
+                load_svg_icon(WAND_SVG, tokens["accent_tint_ink"], 15)
+            )
         if hasattr(self, "_chapter_table"):
             self._chapter_table.set_dark_mode(self._dark_mode)
 
@@ -388,12 +411,13 @@ class MainWindow(QMainWindow):
         self._tweaker_dlg.show()
 
     def _show_about(self) -> None:
+        tokens = get_theme_tokens(self._dark_mode)
         dlg = QDialog(self)
         dlg.setWindowTitle("About m4Bookmaker")
-        dlg.setFixedWidth(320)
+        dlg.setFixedWidth(340)
 
         v = QVBoxLayout(dlg)
-        v.setContentsMargins(32, 32, 32, 32)
+        v.setContentsMargins(32, 30, 32, 28)
         v.setSpacing(0)
 
         icon_lbl = QLabel()
@@ -405,26 +429,26 @@ class MainWindow(QMainWindow):
         name_lbl = QLabel("m4Bookmaker")
         name_lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
         name_lbl.setStyleSheet(
-            "font-size: 22px; font-weight: 700; color: #1a1a1a; background: transparent;"
+            f"font-size: 22px; font-weight: 700; color: {tokens['ink']}; background: transparent;"
         )
         v.addWidget(name_lbl)
 
         ver_lbl = QLabel(f"Version {__version__}")
         ver_lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
         ver_lbl.setStyleSheet(
-            "font-size: 12px; color: #7a7a7a; background: transparent; margin-bottom: 18px;"
+            f"font-size: 12px; color: {tokens['ink_muted']}; background: transparent; margin-bottom: 18px;"
         )
         v.addWidget(ver_lbl)
 
         author_lbl = QLabel("by Andrew T. Marcus")
         author_lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
         author_lbl.setStyleSheet(
-            "font-size: 13px; color: #4a4a4a; background: transparent;"
+            f"font-size: 13px; color: {tokens['ink_secondary']}; background: transparent;"
         )
         v.addWidget(author_lbl)
 
         sf_lbl = QLabel(
-            f'<a href="{_SAGEFRAME_URL}" style="color: #7a7a7a; text-decoration: none;">Sageframe</a>'
+            f'<a href="{_SAGEFRAME_URL}" style="color: {tokens["ink_muted"]}; text-decoration: none;">Sageframe</a>'
         )
         sf_lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
         sf_lbl.setOpenExternalLinks(True)
@@ -437,16 +461,16 @@ class MainWindow(QMainWindow):
         links.setSpacing(20)
         links.addStretch()
         gh_lbl = QLabel(
-            f'<a href="{_GITHUB_URL}/m4bmaker" style="color: #c45a2d; text-decoration: none;">GitHub</a>'
+            f'<a href="{_GITHUB_URL}/m4bmaker" style="color: {tokens["accent"]}; text-decoration: none;">GitHub</a>'
         )
         gh_lbl.setOpenExternalLinks(True)
-        gh_lbl.setStyleSheet("font-size: 13px; background: transparent;")
+        gh_lbl.setStyleSheet("font-size: 13px; font-weight: 600; background: transparent;")
         links.addWidget(gh_lbl)
         ko_lbl = QLabel(
-            f'<a href="{_DONATE_URL}" style="color: #c45a2d; text-decoration: none;">♥ Support</a>'
+            f'<a href="{_DONATE_URL}" style="color: {tokens["accent"]}; text-decoration: none;">♥ Support</a>'
         )
         ko_lbl.setOpenExternalLinks(True)
-        ko_lbl.setStyleSheet("font-size: 13px; background: transparent;")
+        ko_lbl.setStyleSheet("font-size: 13px; font-weight: 600; background: transparent;")
         links.addWidget(ko_lbl)
         links.addStretch()
         v.addLayout(links)
@@ -456,19 +480,20 @@ class MainWindow(QMainWindow):
         privacy_lbl = QLabel(
             "Checks GitHub for updates on startup "
             "(disable: Help → Check for Updates on Startup). "
-            f'<a href="{_privacy_url}" style="color: #7a7a7a;">Privacy info</a>'
+            f'<a href="{_privacy_url}" style="color: {tokens["ink_secondary"]};">Privacy info</a>'
         )
         privacy_lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
         privacy_lbl.setOpenExternalLinks(True)
         privacy_lbl.setStyleSheet(
-            "font-size: 11px; color: #9a9a9a; background: transparent;"
+            f"font-size: 11px; color: {tokens['ink_muted']}; background: transparent;"
         )
         privacy_lbl.setWordWrap(True)
         v.addWidget(privacy_lbl)
-        v.addSpacing(10)
+        v.addSpacing(14)
 
         ok_btn = QPushButton("OK")
-        ok_btn.setFixedWidth(88)
+        ok_btn.setObjectName("primaryActionBtn")
+        ok_btn.setFixedWidth(96)
         ok_btn.clicked.connect(dlg.accept)
         ok_row = QHBoxLayout()
         ok_row.addStretch()
@@ -484,19 +509,132 @@ class MainWindow(QMainWindow):
         root = QWidget()
         self.setCentralWidget(root)
 
-        outer = QVBoxLayout(root)
-        outer.setContentsMargins(16, 16, 16, 16)
-        outer.setSpacing(10)
+        shell = QHBoxLayout(root)
+        shell.setContentsMargins(0, 0, 0, 0)
+        shell.setSpacing(0)
 
-        # Update notification bar — hidden until UpdateChecker signals.
-        self._update_bar = self._build_update_bar()
-        outer.addWidget(self._update_bar)
-
-        outer.addWidget(self._build_folder_section())
-        outer.addWidget(self._build_tabs(), stretch=1)
-        outer.addLayout(self._build_bottom_bar())
+        shell.addWidget(self._build_book_spine(), stretch=0)
+        shell.addWidget(self._build_workspace_pane(), stretch=1)
 
         self._update_controls()
+
+    def _build_book_spine(self) -> QFrame:
+        """Left 336px Spruce Buckram spine: Source, Cover, Metadata, Audio Health."""
+        spine = QFrame()
+        spine.setObjectName("bookSpine")
+        spine.setFixedWidth(336)
+
+        layout = QVBoxLayout(spine)
+        layout.setContentsMargins(18, 18, 18, 18)
+        layout.setSpacing(12)
+
+        # Header row: product name + live state pill
+        brand_row = QHBoxLayout()
+        brand_row.setContentsMargins(0, 0, 0, 0)
+        brand_row.setSpacing(8)
+        brand_lbl = QLabel("m4Bookmaker")
+        brand_lbl.setObjectName("spineBrand")
+        brand_row.addWidget(brand_lbl)
+        brand_row.addStretch()
+        self._mode_badge = QLabel("Ready")
+        self._mode_badge.setObjectName("modeBadge")
+        brand_row.addWidget(self._mode_badge)
+        layout.addLayout(brand_row)
+
+        # Source dropzone inside dashed card
+        src_box = QFrame()
+        src_box.setObjectName("spineSourceBox")
+        src_layout = QVBoxLayout(src_box)
+        src_layout.setContentsMargins(10, 10, 10, 10)
+        src_layout.setSpacing(6)
+        self._folder_zone = FolderDropZone(accept_m4b=True, compact=True)
+        self._folder_zone.folder_changed.connect(self._on_folder_changed)
+        self._folder_zone.folder_cleared.connect(self._on_folder_cleared)
+        src_layout.addWidget(self._folder_zone)
+        layout.addWidget(src_box)
+
+        # Cover thumbnail + Browse / URL actions
+        self._cover_widget = CoverWidget(compact=True, cover_size=92)
+        self._cover_widget.cover_changed.connect(self._on_cover_changed)
+        layout.addWidget(self._cover_widget)
+
+        # Book Metadata fields
+        self._title_edit = QLineEdit()
+        self._title_edit.setPlaceholderText("Book title")
+        self._author_edit = QLineEdit()
+        self._author_edit.setPlaceholderText("Author name")
+        self._narrator_edit = QLineEdit()
+        self._narrator_edit.setPlaceholderText("Narrator (optional)")
+        self._genre_edit = QLineEdit()
+        self._genre_edit.setPlaceholderText("Audiobook")
+
+        for label_text, widget in (
+            ("Title", self._title_edit),
+            ("Author", self._author_edit),
+            ("Narrator", self._narrator_edit),
+            ("Genre", self._genre_edit),
+        ):
+            field_box = QVBoxLayout()
+            field_box.setContentsMargins(0, 0, 0, 0)
+            field_box.setSpacing(3)
+            lbl = QLabel(label_text)
+            lbl.setObjectName("spineFieldLabel")
+            field_box.addWidget(lbl)
+            field_box.addWidget(widget)
+            widget.textChanged.connect(self._update_output_preview)
+            layout.addLayout(field_box)
+
+        self._audnexus_btn = QPushButton("Fetch Online Metadata…")
+        self._audnexus_btn.clicked.connect(self._on_fetch_metadata_clicked)
+        layout.addWidget(self._audnexus_btn)
+
+        layout.addStretch(1)
+
+        # Pinned Health summary card (jumps to Analysis tab on click)
+        self._health_card = QFrame()
+        self._health_card.setObjectName("healthCard")
+        self._health_card.setProperty("state", "idle")
+        health_layout = QVBoxLayout(self._health_card)
+        health_layout.setContentsMargins(12, 10, 12, 10)
+        health_layout.setSpacing(4)
+
+        health_top = QHBoxLayout()
+        health_top.setContentsMargins(0, 0, 0, 0)
+        health_top.setSpacing(6)
+        self._health_status_lbl = QLabel("No audio loaded")
+        self._health_status_lbl.setObjectName("healthStatus")
+        self._health_status_lbl.setProperty("state", "idle")
+        health_top.addWidget(self._health_status_lbl, 1)
+
+        self._health_inspect_btn = QPushButton("Details")
+        self._health_inspect_btn.setFixedHeight(24)
+        self._health_inspect_btn.setToolTip("Inspect source preflight analysis")
+        self._health_inspect_btn.clicked.connect(lambda: self._tabs.setCurrentIndex(2))
+        health_top.addWidget(self._health_inspect_btn)
+        health_layout.addLayout(health_top)
+
+        self._health_detail_lbl = QLabel("Drop a folder or .m4b file above to scan tracks.")
+        self._health_detail_lbl.setObjectName("healthDetail")
+        self._health_detail_lbl.setWordWrap(True)
+        health_layout.addWidget(self._health_detail_lbl)
+
+        layout.addWidget(self._health_card)
+        return spine
+
+    def _build_workspace_pane(self) -> QWidget:
+        """Right flexible workspace: update banner, flat tabs, footer."""
+        pane = QWidget()
+        pane.setObjectName("workspacePane")
+        layout = QVBoxLayout(pane)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(0)
+
+        self._update_bar = self._build_update_bar()
+        layout.addWidget(self._update_bar)
+
+        layout.addWidget(self._build_tabs(), stretch=1)
+        layout.addWidget(self._build_bottom_bar())
+        return pane
 
     def _build_update_bar(self) -> QFrame:
         """Build the dismissible info bar shown when a new version is available."""
@@ -504,8 +642,8 @@ class MainWindow(QMainWindow):
         bar.setObjectName("updateBar")
         bar.setStyleSheet(
             "QFrame#updateBar {"
-            "  background: #2563eb;"
-            "  border-radius: 6px;"
+            "  background: #0F3D3E;"
+            "  border-bottom: 1px solid #245E60;"
             "  padding: 0px;"
             "}"
         )
@@ -513,21 +651,21 @@ class MainWindow(QMainWindow):
         bar.hide()
 
         row = QHBoxLayout(bar)
-        row.setContentsMargins(12, 0, 8, 0)
+        row.setContentsMargins(16, 0, 12, 0)
         row.setSpacing(8)
 
         self._update_label = QLabel()
-        self._update_label.setStyleSheet("color: white; font-size: 13px;")
+        self._update_label.setStyleSheet("color: #F4F8F8; font-size: 12px; font-weight: 600;")
         row.addWidget(self._update_label, stretch=1)
 
         download_btn = QPushButton("Download")
         download_btn.setStyleSheet(
             "QPushButton {"
-            "  color: white; background: transparent;"
-            "  border: 1px solid white; border-radius: 4px;"
-            "  padding: 2px 8px; font-size: 12px;"
+            "  color: #FFFFFF; background: #C27D1A;"
+            "  border: none; border-radius: 4px;"
+            "  padding: 3px 10px; font-size: 12px; font-weight: 600;"
             "}"
-            "QPushButton:hover { background: rgba(255,255,255,0.15); }"
+            "QPushButton:hover { background: #AA6C14; }"
         )
         download_btn.clicked.connect(
             lambda: QDesktopServices.openUrl(QUrl(_RELEASES_URL))
@@ -538,7 +676,7 @@ class MainWindow(QMainWindow):
         dismiss_btn.setFixedSize(24, 24)
         dismiss_btn.setStyleSheet(
             "QPushButton {"
-            "  color: white; background: transparent; border: none; font-size: 16px;"
+            "  color: #F4F8F8; background: transparent; border: none; font-size: 15px;"
             "}"
             "QPushButton:hover {"
             " background: rgba(255,255,255,0.15); border-radius: 4px; }"
@@ -553,48 +691,76 @@ class MainWindow(QMainWindow):
         self._update_label.setText(f"m4Bookmaker {new_version} is available.")
         self._update_bar.show()
 
-    # ── Folder section ────────────────────────────────────────────────────────
-
-    def _build_folder_section(self) -> QGroupBox:
-        box = QGroupBox("Source")
-        layout = QVBoxLayout(box)
-        layout.setContentsMargins(12, 20, 12, 8)
-        layout.setSpacing(4)
-
-        self._folder_zone = FolderDropZone(accept_m4b=True)
-        self._folder_zone.folder_changed.connect(self._on_folder_changed)
-        self._folder_zone.folder_cleared.connect(self._on_folder_cleared)
-        layout.addWidget(self._folder_zone)
-
-        badge_row = QHBoxLayout()
-        badge_row.setContentsMargins(4, 0, 4, 0)
-        badge_row.addStretch()
-        self._mode_badge = QLabel("Ready")
-        self._mode_badge.setObjectName("modeBadge")
-        badge_row.addWidget(self._mode_badge)
-        layout.addLayout(badge_row)
-
-        return box
-
-    # ── Tab widget ────────────────────────────────────────────────────────────
+    # ── Flat Workspace Tabs ───────────────────────────────────────────────────
 
     def _build_tabs(self) -> QTabWidget:
         self._tabs = QTabWidget()
-        self._tabs.addTab(self._build_build_tab(), "Book & Export")  # _MODE_TAB_INDEX
-        self._tabs.addTab(self._build_chapters_tab(), "Chapters")
+        self._tabs.setObjectName("workspaceTabs")
+        self._tabs.setUsesScrollButtons(False)
+        self._tabs.addTab(self._build_chapters_tab(), "Chapters")  # _MODE_TAB_INDEX
+        self._tabs.addTab(self._build_encoding_output_tab(), "Encoding / Output")
+        self._tabs.addTab(self._build_analysis_tab(), "Analysis")
+
+        # Quick utility controls tucked neatly into the tab header corner
+        corner = QWidget()
+        corner_layout = QHBoxLayout(corner)
+        corner_layout.setContentsMargins(0, 4, 12, 4)
+        corner_layout.setSpacing(6)
+
+        self._queue_btn = QPushButton("Queue")
+        self._queue_btn.setToolTip("Open batch queue window (Ctrl+Shift+Q)")
+        self._queue_btn.clicked.connect(self._show_queue_window)
+        corner_layout.addWidget(self._queue_btn)
+
+        self._settings_btn = QPushButton("Alignment Settings")
+        self._settings_btn.setToolTip("Configure Whisper Smart Chapter Alignment")
+        self._settings_btn.clicked.connect(self._on_stt_settings)
+        corner_layout.addWidget(self._settings_btn)
+
+        self._dark_btn = QPushButton()
+        self._dark_btn.setObjectName("darkModeBtn")
+        self._dark_btn.setFixedSize(30, 30)
+        self._dark_btn.setIcon(dark_mode_icon(self._dark_mode))
+        self._dark_btn.setIconSize(QSize(16, 16))
+        self._dark_btn.setToolTip("Toggle Light / Dark theme")
+        self._dark_btn.clicked.connect(self._on_dark_mode_btn)
+        corner_layout.addWidget(self._dark_btn)
+
+        self._tabs.setCornerWidget(corner, Qt.Corner.TopRightCorner)
         return self._tabs
 
-    # ── Build tab ─────────────────────────────────────────────────────────────
-
-    def _build_build_tab(self) -> QWidget:
+    def _build_encoding_output_tab(self) -> QWidget:
         inner = QWidget()
         layout = QVBoxLayout(inner)
-        layout.setContentsMargins(12, 12, 12, 12)
-        layout.setSpacing(10)
+        layout.setContentsMargins(20, 20, 20, 20)
+        layout.setSpacing(16)
 
-        layout.addWidget(self._build_meta_section())
-        layout.addSpacing(8)
-        layout.addWidget(self._build_settings_tabs())
+        # Card 1: Encoding settings
+        enc_card = QFrame()
+        enc_card.setObjectName("settingsCard")
+        enc_layout = QVBoxLayout(enc_card)
+        enc_layout.setContentsMargins(18, 16, 18, 16)
+        enc_layout.setSpacing(12)
+
+        enc_title = QLabel("Audio Stream & Conversion")
+        enc_title.setObjectName("sectionTitle")
+        enc_layout.addWidget(enc_title)
+        enc_layout.addWidget(self._build_encoding_tab_content())
+        layout.addWidget(enc_card)
+
+        # Card 2: Output placement
+        out_card = QFrame()
+        out_card.setObjectName("settingsCard")
+        out_layout = QVBoxLayout(out_card)
+        out_layout.setContentsMargins(18, 16, 18, 16)
+        out_layout.setSpacing(12)
+
+        out_title = QLabel("Destination & File Naming")
+        out_title.setObjectName("sectionTitle")
+        out_layout.addWidget(out_title)
+        out_layout.addWidget(self._build_output_tab_content())
+        layout.addWidget(out_card)
+
         layout.addStretch()
 
         scroll = QScrollArea()
@@ -603,123 +769,100 @@ class MainWindow(QMainWindow):
         scroll.setWidget(inner)
         return scroll
 
-    def _build_settings_tabs(self) -> QTabWidget:
-        """Compact horizontal tab strip for Analysis / Encoding / Output."""
-        self._settings_tabs = QTabWidget()
-        self._settings_tabs.addTab(self._build_analysis_tab_content(), "Analysis")
-        self._settings_tabs.addTab(self._build_encoding_tab_content(), "Encoding")
-        self._settings_tabs.addTab(self._build_output_tab_content(), "Output")
-        self._settings_tabs.setCurrentIndex(1)  # start on Encoding
-        return self._settings_tabs
+    def _build_analysis_tab(self) -> QWidget:
+        inner = QWidget()
+        layout = QVBoxLayout(inner)
+        layout.setContentsMargins(20, 20, 20, 20)
+        layout.setSpacing(14)
 
-    def _build_analysis_tab_content(self) -> QWidget:
-        w = QWidget()
-        layout = QVBoxLayout(w)
-        layout.setContentsMargins(12, 12, 12, 12)
+        card = QFrame()
+        card.setObjectName("settingsCard")
+        card_layout = QVBoxLayout(card)
+        card_layout.setContentsMargins(18, 16, 18, 16)
+        card_layout.setSpacing(10)
+
+        head = QHBoxLayout()
+        title = QLabel("Source Audio Preflight & Repair")
+        title.setObjectName("sectionTitle")
+        head.addWidget(title, 1)
+
+        recheck_btn = QPushButton("Re-scan Source")
+        recheck_btn.clicked.connect(
+            lambda: self._start_preflight(self._book.files) if self._book else None
+        )
+        head.addWidget(recheck_btn)
+        card_layout.addLayout(head)
+
         self._analysis_label = QLabel("No analysis yet.")
         self._analysis_label.setWordWrap(True)
-        layout.addWidget(self._analysis_label)
+        card_layout.addWidget(self._analysis_label)
+
+        layout.addWidget(card)
         layout.addStretch()
-        return w
+        return inner
 
     def _build_analysis_section(self) -> None:  # kept for compat; unused
         pass
 
-    def _build_meta_section(self) -> QGroupBox:
-        box = QGroupBox("Audiobook")
-        hbox = QHBoxLayout(box)
-        hbox.setContentsMargins(12, 20, 12, 12)
-        hbox.setSpacing(16)
-
-        # Left — cover thumbnail
-        self._cover_widget = CoverWidget()
-        self._cover_widget.cover_changed.connect(self._on_cover_changed)
-        hbox.addWidget(self._cover_widget, 0, Qt.AlignmentFlag.AlignTop)
-
-        # Right — metadata (QGridLayout forces left-aligned labels on macOS)
-        grid = QGridLayout()
-        grid.setVerticalSpacing(8)
-        grid.setHorizontalSpacing(10)
-        grid.setColumnStretch(1, 1)
-
-        self._title_edit = QLineEdit()
-        self._author_edit = QLineEdit()
-        self._narrator_edit = QLineEdit()
-        self._genre_edit = QLineEdit()
-
-        for i, (label_text, widget) in enumerate(
-            (
-                ("Title", self._title_edit),
-                ("Author", self._author_edit),
-                ("Narrator", self._narrator_edit),
-                ("Genre", self._genre_edit),
-            )
-        ):
-            lbl = _muted_label(label_text)
-            lbl.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
-            grid.addWidget(lbl, i, 0)
-            grid.addWidget(widget, i, 1)
-            widget.textChanged.connect(self._update_output_preview)
-
-        self._audnexus_btn = QPushButton("Fetch Metadata...")
-        self._audnexus_btn.clicked.connect(self._on_fetch_metadata_clicked)
-        grid.addWidget(self._audnexus_btn, 4, 1, Qt.AlignmentFlag.AlignRight)
-
-        hbox.addLayout(grid, stretch=1)
-        return box
-
     def _build_encoding_tab_content(self) -> QWidget:
         w = QWidget()
         outer = QVBoxLayout(w)
-        outer.setContentsMargins(12, 12, 12, 12)
-        outer.setSpacing(8)
+        outer.setContentsMargins(0, 0, 0, 0)
+        outer.setSpacing(10)
 
-        mode_row = QHBoxLayout()
-        mode_row.setSpacing(10)
-        self._reencode_check = QCheckBox("Re-encode audio (change bitrate, channels, or loudness)")
+        self._reencode_check = QCheckBox(
+            "Re-encode audio stream (change bitrate, channels, or loudness)"
+        )
         self._reencode_check.setChecked(False)
         self._reencode_check.setVisible(False)
         self._reencode_check.toggled.connect(lambda _: self._update_controls())
-        mode_row.addWidget(self._reencode_check)
+        outer.addWidget(self._reencode_check)
+
         self._lossless_hint = _muted_label(
             "Stream copy keeps original M4B audio untouched (~1–2 sec, zero quality loss)."
         )
+        self._lossless_hint.setWordWrap(True)
         self._lossless_hint.setVisible(False)
-        mode_row.addWidget(self._lossless_hint)
-        mode_row.addStretch()
-        outer.addLayout(mode_row)
+        outer.addWidget(self._lossless_hint)
 
-        layout = QHBoxLayout()
-        layout.setSpacing(14)
+        grid = QGridLayout()
+        grid.setContentsMargins(0, 0, 0, 0)
+        grid.setHorizontalSpacing(14)
+        grid.setVerticalSpacing(10)
 
-        layout.addWidget(_muted_label("Bitrate"))
-
+        row1_left = QHBoxLayout()
+        row1_left.setSpacing(8)
+        row1_left.addWidget(_muted_label("Bitrate"))
         self._bitrate_combo = QComboBox()
         self._bitrate_combo.addItems(_BITRATES)
         self._bitrate_combo.setCurrentText(_DEFAULT_BITRATE)
-        self._bitrate_combo.setFixedWidth(90)
-        layout.addWidget(self._bitrate_combo)
-
-        layout.addSpacing(10)
-        layout.addWidget(_muted_label("Channels"))
-
+        self._bitrate_combo.setFixedWidth(96)
+        self._bitrate_combo.currentTextChanged.connect(lambda _: self._update_footer_summary())
+        row1_left.addWidget(self._bitrate_combo)
+        row1_left.addSpacing(14)
+        row1_left.addWidget(_muted_label("Channels"))
         self._mono_radio = QRadioButton("Mono")
         self._stereo_radio = QRadioButton("Stereo")
         self._mono_radio.setChecked(True)
         chan_group = QButtonGroup(self)
         chan_group.addButton(self._mono_radio)
         chan_group.addButton(self._stereo_radio)
-        layout.addWidget(self._mono_radio)
-        layout.addWidget(self._stereo_radio)
+        row1_left.addWidget(self._mono_radio)
+        row1_left.addWidget(self._stereo_radio)
+        row1_left.addStretch()
+        grid.addLayout(row1_left, 0, 0)
 
-        layout.addSpacing(10)
+        row2 = QHBoxLayout()
+        row2.setSpacing(16)
         self._loudnorm_check = QCheckBox("Normalize (R128)")
-        self._faststart_check = QCheckBox("Faststart")
-        layout.addWidget(self._loudnorm_check)
-        layout.addWidget(self._faststart_check)
+        self._faststart_check = QCheckBox("Faststart (streaming header)")
+        self._faststart_check.toggled.connect(lambda _: self._update_footer_summary())
+        row2.addWidget(self._loudnorm_check)
+        row2.addWidget(self._faststart_check)
+        row2.addStretch()
+        grid.addLayout(row2, 1, 0)
 
-        layout.addStretch()
-        outer.addLayout(layout)
+        outer.addLayout(grid)
         return w
 
     def _build_encoding_section(self) -> None:  # kept for compat; unused
@@ -728,8 +871,8 @@ class MainWindow(QMainWindow):
     def _build_output_tab_content(self) -> QWidget:
         w = QWidget()
         layout = QVBoxLayout(w)
-        layout.setContentsMargins(12, 12, 12, 12)
-        layout.setSpacing(8)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(10)
 
         self._out_group = QButtonGroup(self)
 
@@ -750,16 +893,16 @@ class MainWindow(QMainWindow):
         layout.addWidget(self._out_flat)
 
         custom_row = QHBoxLayout()
-        custom_row.setSpacing(6)
+        custom_row.setSpacing(8)
         custom_row.addWidget(self._out_custom)
         self._custom_path_edit = QLineEdit()
         self._custom_path_edit.setPlaceholderText("Choose output path…")
         self._custom_path_edit.setEnabled(False)
-        self._custom_browse_btn = QPushButton("Browse")
-        self._custom_browse_btn.setFixedWidth(72)
+        self._custom_browse_btn = QPushButton("Browse…")
+        self._custom_browse_btn.setFixedWidth(84)
         self._custom_browse_btn.setEnabled(False)
         self._custom_browse_btn.clicked.connect(self._browse_custom_output)
-        custom_row.addWidget(self._custom_path_edit)
+        custom_row.addWidget(self._custom_path_edit, 1)
         custom_row.addWidget(self._custom_browse_btn)
         layout.addLayout(custom_row)
 
@@ -773,76 +916,77 @@ class MainWindow(QMainWindow):
     def _build_output_section(self) -> None:  # kept for compat; unused
         pass
 
-    # ── Chapters tab ──────────────────────────────────────────────────────────
+    # ── Chapters tab (Empty Onboarding Guide + Live Chapter Editor + Deck) ────
 
     def _build_chapters_tab(self) -> QWidget:
         tab = QWidget()
-        layout = QVBoxLayout(tab)
-        layout.setContentsMargins(12, 12, 12, 12)
-        layout.setSpacing(8)
+        outer = QVBoxLayout(tab)
+        outer.setContentsMargins(0, 0, 0, 0)
+        outer.setSpacing(0)
 
-        self._chapter_table = ChapterTable()
-        self._chapter_table.currentCellChanged.connect(self._on_chapter_selected)
-        self._chapter_table.cellDoubleClicked.connect(self._on_chapter_double_clicked)
-        self._chapter_table.align_to_player_requested.connect(self._on_align_to_player_requested)
-        self._chapter_table.itemSelectionChanged.connect(self._update_chapter_buttons)
-        layout.addWidget(self._chapter_table, stretch=1)
+        self._chapters_stack = QStackedWidget()
 
-        # Chapter toolbar (reorder / time / add / merge / remove / smart align)
-        ch_tools_row = QHBoxLayout()
-        ch_tools_row.setContentsMargins(0, 0, 0, 0)
-        ch_tools_row.setSpacing(4)
-        self._ch_up_btn = QPushButton("↑")
-        self._ch_up_btn.setFixedWidth(32)
-        self._ch_up_btn.setToolTip("Move chapter up")
-        self._ch_up_btn.setEnabled(False)
-        self._ch_up_btn.clicked.connect(self._on_chapter_move_up)
-        self._ch_down_btn = QPushButton("↓")
-        self._ch_down_btn.setFixedWidth(32)
-        self._ch_down_btn.setToolTip("Move chapter down")
-        self._ch_down_btn.setEnabled(False)
-        self._ch_down_btn.clicked.connect(self._on_chapter_move_down)
-        ch_tools_row.addWidget(self._ch_up_btn)
-        ch_tools_row.addWidget(self._ch_down_btn)
-        ch_tools_row.addStretch()
-        self._insert_time_btn = QPushButton("\u21a6 Insert Time")
-        self._insert_time_btn.setToolTip(
-            "Set selected chapter start time to current playback position"
+        # Page 0: Helpful onboarding empty state
+        empty_wrap = QWidget()
+        empty_outer = QVBoxLayout(empty_wrap)
+        empty_outer.setContentsMargins(32, 32, 32, 32)
+        empty_outer.addStretch()
+
+        empty_card = QFrame()
+        empty_card.setObjectName("emptyWorkspace")
+        ec_layout = QVBoxLayout(empty_card)
+        ec_layout.setContentsMargins(28, 26, 28, 26)
+        ec_layout.setSpacing(10)
+
+        ec_title = QLabel("Start an Audiobook Project")
+        ec_title.setStyleSheet("font-size: 18px; font-weight: 700;")
+        ec_layout.addWidget(ec_title)
+
+        ec_sub = QLabel(
+            "Drop a folder of audio tracks (MP3, M4A, FLAC, WAV, AAC, OGG) or an existing .m4b file "
+            "into the left Book Spine to load chapters, verify audio health, and preview boundaries."
         )
-        self._insert_time_btn.setEnabled(False)
-        self._insert_time_btn.clicked.connect(self._on_insert_time)
-        ch_tools_row.addWidget(self._insert_time_btn)
-        self._ch_add_btn = QPushButton("Add Chapter")
-        self._ch_add_btn.setToolTip(
-            "Add a new chapter marker at the current playback position\n"
-            "(scrub the player inside a chapter, then click)"
-        )
-        self._ch_add_btn.setEnabled(False)
-        self._ch_add_btn.setVisible(False)
-        self._ch_add_btn.clicked.connect(self._on_add_chapter)
-        ch_tools_row.addWidget(self._ch_add_btn)
-        self._ch_merge_btn = QPushButton("Merge")
-        self._ch_merge_btn.setToolTip(
-            "Merge selected consecutive rows into one chapter —\n"
-            "all audio still encodes, just fewer chapter markers.\n"
-            "Shift-click to select a range."
-        )
-        self._ch_merge_btn.setEnabled(False)
-        self._ch_merge_btn.clicked.connect(self._on_chapter_merge)
-        ch_tools_row.addWidget(self._ch_merge_btn)
-        self._ch_remove_btn = QPushButton("Remove")
-        self._ch_remove_btn.setToolTip("Remove selected track or chapter marker")
-        self._ch_remove_btn.setEnabled(False)
-        self._ch_remove_btn.clicked.connect(self._on_chapter_remove)
-        ch_tools_row.addWidget(self._ch_remove_btn)
-        
-        # Smart Alignment wand button with popup menu
+        ec_sub.setObjectName("sectionHint")
+        ec_sub.setWordWrap(True)
+        ec_layout.addWidget(ec_sub)
+
+        ec_btns = QHBoxLayout()
+        ec_btns.setSpacing(10)
+        open_dir_btn = QPushButton("Open Audio Folder…")
+        open_dir_btn.setObjectName("primaryActionBtn")
+        open_dir_btn.clicked.connect(lambda: self._folder_zone._browse())
+        ec_btns.addWidget(open_dir_btn)
+
+        open_file_btn = QPushButton("Open Audio / M4B File…")
+        open_file_btn.clicked.connect(self._open_m4b_file)
+        ec_btns.addWidget(open_file_btn)
+        ec_btns.addStretch()
+        ec_layout.addLayout(ec_btns)
+
+        empty_outer.addWidget(empty_card)
+        empty_outer.addStretch()
+        self._chapters_stack.addWidget(empty_wrap)
+
+        # Page 1: Active Chapter Editor + Toolbar + Docked Audio Deck
+        editor_page = QWidget()
+        layout = QVBoxLayout(editor_page)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(0)
+
+        # Chapter action toolbar bar
+        toolbar_frame = QFrame()
+        toolbar_frame.setObjectName("chapterToolbar")
+        ch_tools_row = QHBoxLayout(toolbar_frame)
+        ch_tools_row.setContentsMargins(16, 10, 16, 10)
+        ch_tools_row.setSpacing(6)
+
         from m4bmaker.gui.icons import load_svg_icon
         from m4bmaker.gui.svg_icons import WAND_SVG
-        wand_color = "#f0f0f0" if self._dark_mode else "#1a1a1a"
 
+        tokens = get_theme_tokens(self._dark_mode)
         self._smart_align_btn = QToolButton()
-        self._smart_align_btn.setIcon(load_svg_icon(WAND_SVG, wand_color, 16))
+        self._smart_align_btn.setObjectName("smartAlignBtn")
+        self._smart_align_btn.setIcon(load_svg_icon(WAND_SVG, tokens["accent_tint_ink"], 15))
         self._smart_align_btn.setText("Smart Align")
         self._smart_align_btn.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
         self._smart_align_btn.setPopupMode(QToolButton.ToolButtonPopupMode.MenuButtonPopup)
@@ -853,65 +997,131 @@ class MainWindow(QMainWindow):
         wand_menu = QMenu(self._smart_align_btn)
         act_sel = wand_menu.addAction("Smart Align Selected")
         act_sel.triggered.connect(self._on_smart_align_selected)
-        act_all = wand_menu.addAction("Smart Align All Chapters\u2026")
+        act_all = wand_menu.addAction("Smart Align All Chapters…")
         act_all.triggered.connect(self._on_smart_align_all)
         wand_menu.addSeparator()
-        act_cfg = wand_menu.addAction("Smart Alignment Settings\u2026")
+        act_cfg = wand_menu.addAction("Smart Alignment Settings…")
         act_cfg.triggered.connect(self._on_stt_settings)
         self._smart_align_btn.setMenu(wand_menu)
         ch_tools_row.addWidget(self._smart_align_btn)
 
-        self._chapter_table.smart_align_requested.connect(self._on_smart_align_selected)
-        self._chapter_table.chapter_reverted.connect(self._on_chapter_reverted)
+        self._ch_add_btn = QPushButton("+ Chapter")
+        self._ch_add_btn.setToolTip(
+            "Add a new chapter marker at the current playback position"
+        )
+        self._ch_add_btn.setEnabled(False)
+        self._ch_add_btn.setVisible(False)
+        self._ch_add_btn.clicked.connect(self._on_add_chapter)
+        ch_tools_row.addWidget(self._ch_add_btn)
 
-        ch_tools_row.addSpacing(12)
-        ch_tools_row.addWidget(QLabel("Offset (sec):"))
+        self._insert_time_btn = QPushButton("Set Time")
+        self._insert_time_btn.setToolTip(
+            "Set selected chapter start time to current playback position"
+        )
+        self._insert_time_btn.setEnabled(False)
+        self._insert_time_btn.clicked.connect(self._on_insert_time)
+        ch_tools_row.addWidget(self._insert_time_btn)
+
+        self._ch_merge_btn = QPushButton("Merge")
+        self._ch_merge_btn.setToolTip(
+            "Merge selected consecutive rows into one chapter"
+        )
+        self._ch_merge_btn.setEnabled(False)
+        self._ch_merge_btn.clicked.connect(self._on_chapter_merge)
+        ch_tools_row.addWidget(self._ch_merge_btn)
+
+        self._ch_remove_btn = QPushButton("Remove")
+        self._ch_remove_btn.setToolTip("Remove selected track or chapter marker")
+        self._ch_remove_btn.setEnabled(False)
+        self._ch_remove_btn.clicked.connect(self._on_chapter_remove)
+        ch_tools_row.addWidget(self._ch_remove_btn)
+
+        self._ch_up_btn = QPushButton("Up")
+        self._ch_up_btn.setToolTip("Move chapter up")
+        self._ch_up_btn.setEnabled(False)
+        self._ch_up_btn.clicked.connect(self._on_chapter_move_up)
+        ch_tools_row.addWidget(self._ch_up_btn)
+
+        self._ch_down_btn = QPushButton("Down")
+        self._ch_down_btn.setToolTip("Move chapter down")
+        self._ch_down_btn.setEnabled(False)
+        self._ch_down_btn.clicked.connect(self._on_chapter_move_down)
+        ch_tools_row.addWidget(self._ch_down_btn)
+
+        ch_tools_row.addSpacing(6)
+        ch_tools_row.addWidget(_muted_label("Shift (s):"))
         self._offset_spin = QDoubleSpinBox()
         self._offset_spin.setRange(-36000, 36000)
+        self._offset_spin.setFixedWidth(78)
         ch_tools_row.addWidget(self._offset_spin)
-        offset_btn = QPushButton("Shift")
+        offset_btn = QPushButton("Apply")
         offset_btn.clicked.connect(self._on_shift_chapters)
         ch_tools_row.addWidget(offset_btn)
-        ch_tools_row.addStretch()
-        layout.addLayout(ch_tools_row)
 
+        ch_tools_row.addStretch()
+        self._total_runtime_lbl = QLabel("0:00:00")
+        self._total_runtime_lbl.setObjectName("monoLabel")
+        ch_tools_row.addWidget(self._total_runtime_lbl)
+
+        layout.addWidget(toolbar_frame)
+
+        # Table body
+        table_container = QWidget()
+        tc_layout = QVBoxLayout(table_container)
+        tc_layout.setContentsMargins(16, 12, 16, 12)
+        tc_layout.setSpacing(0)
+
+        self._chapter_table = ChapterTable()
+        self._chapter_table.currentCellChanged.connect(self._on_chapter_selected)
+        self._chapter_table.cellDoubleClicked.connect(self._on_chapter_double_clicked)
+        self._chapter_table.align_to_player_requested.connect(self._on_align_to_player_requested)
+        self._chapter_table.smart_align_requested.connect(self._on_smart_align_selected)
+        self._chapter_table.chapter_reverted.connect(self._on_chapter_reverted)
+        self._chapter_table.itemSelectionChanged.connect(self._update_chapter_buttons)
+        tc_layout.addWidget(self._chapter_table, stretch=1)
+        layout.addWidget(table_container, stretch=1)
+
+        # Docked Audio Deck
         self._player = AudioPlayerWidget()
-        from PySide6.QtWidgets import QSizePolicy
-        
         self._player.position_changed.connect(self._on_playback_progress)
+
         self._ch_prev_btn = QPushButton()
         self._ch_prev_btn.setObjectName("playerPrevBtn")
-        self._ch_prev_btn.setFixedSize(36, 36)
-        self._ch_prev_btn.setStyleSheet("padding: 2px 0px 0px 0px; min-width: 36px; min-height: 36px; max-width: 36px; max-height: 36px;")
+        self._ch_prev_btn.setFixedSize(34, 34)
         self._ch_prev_btn.setToolTip("Previous chapter")
         self._ch_prev_btn.setEnabled(False)
         self._ch_prev_btn.clicked.connect(self._on_chapter_prev)
+
         self._ch_next_btn = QPushButton()
         self._ch_next_btn.setObjectName("playerNextBtn")
-        self._ch_next_btn.setFixedSize(36, 36)
-        self._ch_next_btn.setStyleSheet("padding: 2px 0px 0px 0px; min-width: 36px; min-height: 36px; max-width: 36px; max-height: 36px;")
+        self._ch_next_btn.setFixedSize(34, 34)
         self._ch_next_btn.setToolTip("Next chapter")
         self._ch_next_btn.setEnabled(False)
         self._ch_next_btn.clicked.connect(self._on_chapter_next)
 
-        from m4bmaker.gui.icons import load_svg_icon
         from m4bmaker.gui.svg_icons import PREVIOUS_CHAPTER_SVG, NEXT_CHAPTER_SVG
-        from PySide6.QtCore import QSize
-        ch_icon_color = "#f0f0f0" if self._dark_mode else "#1a1a1a"
-        self._ch_prev_btn.setIcon(load_svg_icon(PREVIOUS_CHAPTER_SVG, ch_icon_color, 20))
-        self._ch_prev_btn.setIconSize(QSize(20, 20))
-        self._ch_next_btn.setIcon(load_svg_icon(NEXT_CHAPTER_SVG, ch_icon_color, 20))
-        self._ch_next_btn.setIconSize(QSize(20, 20))
-        
+
+        ch_icon_color = tokens["player_btn_fg"]
+        self._ch_prev_btn.setIcon(load_svg_icon(PREVIOUS_CHAPTER_SVG, ch_icon_color, 16))
+        self._ch_prev_btn.setIconSize(QSize(16, 16))
+        self._ch_next_btn.setIcon(load_svg_icon(NEXT_CHAPTER_SVG, ch_icon_color, 16))
+        self._ch_next_btn.setIconSize(QSize(16, 16))
+
         self._player.transport_layout.insertWidget(1, self._ch_prev_btn)
         self._player.transport_layout.insertWidget(5, self._ch_next_btn)
         layout.addWidget(self._player)
+
+        self._chapters_stack.addWidget(editor_page)
+        outer.addWidget(self._chapters_stack)
         return tab
 
-    # ── Bottom bar (progress + convert) ──────────────────────────────────────
+    # ── Bottom action footer (progress + summary + actions) ───────────────────
 
-    def _build_bottom_bar(self) -> QVBoxLayout:
-        layout = QVBoxLayout()
+    def _build_bottom_bar(self) -> QFrame:
+        footer = QFrame()
+        footer.setObjectName("actionFooter")
+        layout = QVBoxLayout(footer)
+        layout.setContentsMargins(18, 10, 18, 12)
         layout.setSpacing(6)
 
         self._progress_bar = QProgressBar()
@@ -921,57 +1131,53 @@ class MainWindow(QMainWindow):
         self._progress_bar.setVisible(False)
         layout.addWidget(self._progress_bar)
 
+        btn_row = QHBoxLayout()
+        btn_row.setContentsMargins(0, 0, 0, 0)
+        btn_row.setSpacing(10)
+
+        left_col = QVBoxLayout()
+        left_col.setContentsMargins(0, 0, 0, 0)
+        left_col.setSpacing(2)
+
         self._status_label = QLabel("")
         self._status_label.setObjectName("statusLabel")
-        self._status_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self._status_label.setVisible(False)
-        layout.addWidget(self._status_label)
+        left_col.addWidget(self._status_label)
 
-        btn_row = QHBoxLayout()
-        btn_row.setSpacing(8)
+        self._footer_summary_lbl = QLabel("Output: Nested · Bitrate: 96k AAC")
+        self._footer_summary_lbl.setObjectName("sectionHint")
+        self._footer_summary_lbl.setWordWrap(True)
+        left_col.addWidget(self._footer_summary_lbl)
 
-        # Dark mode toggle (far left)
-        self._dark_btn = QPushButton()
-        self._dark_btn.setObjectName("darkModeBtn")
-        self._dark_btn.setFixedSize(28, 28)
-        self._dark_btn.setIcon(dark_mode_icon(self._dark_mode))
-        self._dark_btn.setIconSize(QSize(16, 16))
-        self._dark_btn.setToolTip("Toggle dark mode")
-        self._dark_btn.clicked.connect(self._on_dark_mode_btn)
-        btn_row.addWidget(self._dark_btn)
+        btn_row.addLayout(left_col, 1)
 
-        self._convert_btn = QPushButton("Convert to M4B")
-        self._convert_btn.setObjectName("convertBtn")
-        self._convert_btn.setFixedHeight(36)
-        self._convert_btn.setFixedWidth(210)
-        self._convert_btn.clicked.connect(self._on_convert)
-
-        self._add_to_queue_btn = QPushButton("+ Queue")
-        self._add_to_queue_btn.setObjectName("addToQueueBtn")
-        self._add_to_queue_btn.setFixedHeight(36)
-        self._add_to_queue_btn.setToolTip(
-            "Add this book to the encode queue (⌘⇧Q to open queue)"
-        )
-        self._add_to_queue_btn.clicked.connect(self._on_add_to_queue)
-
-        self._split_btn = QPushButton("✂  Split into Chapters")
+        self._split_btn = QPushButton("Split into Chapters")
         self._split_btn.setObjectName("splitBtn")
         self._split_btn.setFixedHeight(36)
         self._split_btn.setToolTip("Export each chapter as a separate audio file")
         self._split_btn.clicked.connect(self._on_split_chapters)
         self._split_btn.setVisible(False)
 
-        btn_row.addStretch()
+        self._add_to_queue_btn = QPushButton("+ Queue")
+        self._add_to_queue_btn.setObjectName("addToQueueBtn")
+        self._add_to_queue_btn.setFixedHeight(36)
+        self._add_to_queue_btn.setToolTip(
+            "Add this book to the encode queue (Ctrl+Shift+Q to open queue)"
+        )
+        self._add_to_queue_btn.clicked.connect(self._on_add_to_queue)
+
+        self._convert_btn = QPushButton("Convert to M4B")
+        self._convert_btn.setObjectName("convertBtn")
+        self._convert_btn.setFixedHeight(36)
+        self._convert_btn.setMinimumWidth(185)
+        self._convert_btn.clicked.connect(self._on_convert)
+
         btn_row.addWidget(self._split_btn)
         btn_row.addWidget(self._add_to_queue_btn)
         btn_row.addWidget(self._convert_btn)
-        btn_row.addStretch()
-
-
 
         layout.addLayout(btn_row)
-
-        return layout
+        return footer
 
     # ── Helpers ───────────────────────────────────────────────────────────────
 
@@ -1128,8 +1334,8 @@ class MainWindow(QMainWindow):
         self._split_btn.setEnabled(
             can_split and not split_busy and not save_busy and not queue_busy
         )
-        self._tabs.setTabEnabled(1, has_book)
-        self._settings_tabs.setVisible(True)
+        self._tabs.setTabEnabled(0, True)
+        self._chapters_stack.setCurrentIndex(1 if has_book else 0)
         if not self._convert_running:
             if lossless:
                 btn_lbl = (
@@ -1141,10 +1347,85 @@ class MainWindow(QMainWindow):
             else:
                 self._convert_btn.setText("Convert to M4B")
         self._update_badge()
+        self._update_footer_summary()
         self._update_chapter_buttons()
 
+    def _update_footer_summary(self) -> None:
+        if self._book is None:
+            self._footer_summary_lbl.setText(
+                "Load a folder or .m4b file to review chapters and export options."
+            )
+            return
+        if self._is_lossless_copy:
+            out_mode = (
+                "Overwrite original"
+                if self._out_overwrite.isChecked()
+                else ("Custom path" if self._out_custom.isChecked() else "Export copy")
+            )
+            fast = " · Faststart" if self._faststart_check.isChecked() else ""
+            self._footer_summary_lbl.setText(f"Stream copy (Lossless) · {out_mode}{fast}")
+        else:
+            br = self._bitrate_combo.currentText()
+            ch = "Stereo" if self._stereo_radio.isChecked() else "Mono"
+            out_mode = (
+                "Overwrite original"
+                if self._out_overwrite.isChecked()
+                else (
+                    "Custom path"
+                    if self._out_custom.isChecked()
+                    else ("Flat" if self._out_flat.isChecked() else "Nested")
+                )
+            )
+            fast = " · Faststart" if self._faststart_check.isChecked() else ""
+            self._footer_summary_lbl.setText(f"{br} AAC · {ch} · {out_mode}{fast}")
+
+    def _refresh_chapter_durations_ui(self) -> None:
+        if hasattr(self, "_chapter_table"):
+            self._chapter_table.set_durations(self._chapter_durations)
+        if hasattr(self, "_total_runtime_lbl"):
+            total = sum(self._chapter_durations) if self._chapter_durations else self._m4b_total_duration
+            self._total_runtime_lbl.setText(_format_hms(total))
+
+    def _set_health_state(self, state: str, status_text: str, detail_text: str) -> None:
+        self._health_status_lbl.setText(status_text)
+        self._health_detail_lbl.setText(detail_text)
+        for widget in (self._health_card, self._health_status_lbl):
+            widget.setProperty("state", state)
+            widget.style().unpolish(widget)
+            widget.style().polish(widget)
+
+    def _update_health_card(self, analysis: object) -> None:
+        a = analysis  # type: ignore[assignment]
+        file_count = int(getattr(a, "file_count", 0))
+        has_issue = bool(getattr(a, "has_mismatches", False) or getattr(a, "has_codec_mismatch", False))
+        parts: list[str] = []
+        if getattr(a, "codecs", None):
+            parts.append(a.codecs.most_common(1)[0][0].upper())
+        if getattr(a, "bit_rates", None):
+            parts.append(f"{a.bit_rates.most_common(1)[0][0] // 1000} kbps")
+        if getattr(a, "sample_rates", None):
+            parts.append(f"{next(iter(a.sample_rates)) / 1000:.1f} kHz")
+        if getattr(a, "channels", None):
+            ch = next(iter(a.channels))
+            parts.append("Stereo" if ch >= 2 else "Mono")
+        detail = " · ".join(parts) if parts else f"{file_count} audio stream(s) scanned"
+        if has_issue:
+            self._set_health_state(
+                "warn",
+                f"Mixed audio props · {file_count} files",
+                f"{detail} — click Details for normalization info.",
+            )
+            self._tabs.setTabText(2, "Analysis (!)")
+        else:
+            self._set_health_state(
+                "ok",
+                f"Preflight clean · {file_count} track(s)",
+                detail,
+            )
+            self._tabs.setTabText(2, "Analysis")
+
     def _build_encoding_section_visibility(self, visible: bool) -> None:  # kept for compat
-        self._settings_tabs.setVisible(visible)
+        pass
 
     def _update_output_preview(self) -> None:
         author = self._author_edit.text().strip() or "Author"
@@ -1200,6 +1481,17 @@ class MainWindow(QMainWindow):
         self._cover_widget.set_cover(book.cover)
         self._chapter_table.populate(book.chapters)
         self._chapter_durations = self._derive_durations(book)
+        self._refresh_chapter_durations_ui()
+        if book.chapters:
+            self._player.set_now_playing(book.chapters[0].title)
+        else:
+            self._player.set_now_playing("")
+        self._set_health_state(
+            "idle",
+            f"Scanning {len(book.files)} track(s)…",
+            "Probing codecs, sample rates, and channels.",
+        )
+        self._tabs.setTabText(2, "Analysis")
         self._chapters_diverged = bool(
             book.prefs.get("chapters_diverged", False)
         ) if hasattr(book, "prefs") and isinstance(book.prefs, dict) else False
@@ -1482,8 +1774,16 @@ class MainWindow(QMainWindow):
         self._m4b_total_duration = 0.0
         self._chapters_diverged = False
         self._analysis_label.setText("No analysis yet.")
+        self._tabs.setTabText(2, "Analysis")
+        self._set_health_state(
+            "idle",
+            "No audio loaded",
+            "Drop a folder or .m4b file above to scan tracks.",
+        )
         self._chapter_table.populate([])
         self._chapter_durations = []
+        self._refresh_chapter_durations_ui()
+        self._player.set_now_playing("")
         self._player.stop()
         self._progress_bar.setVisible(False)
         self._set_status("")
@@ -1544,11 +1844,13 @@ class MainWindow(QMainWindow):
     def _on_preflight_error(self, msg: str) -> None:
         """M2: surface preflight probe failures in the Analysis panel."""
         self._analysis_label.setText(f"Analysis unavailable: {msg}")
+        self._set_health_state("warn", "Analysis unavailable", msg)
+        self._tabs.setTabText(2, "Analysis (!)")
 
     def _on_preflight_finished(self, analysis: object) -> None:
         summary = format_preflight_summary(analysis)  # type: ignore[arg-type]
         self._analysis_label.setText(summary)
-        self._settings_tabs.setCurrentIndex(0)  # switch to Analysis tab
+        self._update_health_card(analysis)
         # Auto-configure encoding from detected audio properties
         a = analysis  # type: ignore[assignment]
         if len(a.sample_rates) == 1:  # type: ignore[union-attr]
@@ -1675,6 +1977,7 @@ class MainWindow(QMainWindow):
         self._ch_prev_btn.setEnabled(row > 0)
         self._ch_next_btn.setEnabled(row < n - 1)
         ch = self._book.chapters[row]
+        self._player.set_now_playing(ch.title)
         src, start_ms, _ = self._global_time_to_file_and_offset(ch.start_time, ch=ch)
         if src is not None:
             if self._player.is_playing:
@@ -1724,6 +2027,8 @@ class MainWindow(QMainWindow):
                 break
 
         self._chapter_table.highlight_playing_chapter(current_chapter_index)
+        if 0 <= current_chapter_index < len(self._book.chapters):
+            self._player.set_now_playing(self._book.chapters[current_chapter_index].title)
 
     def _on_chapter_double_clicked(self, row: int, col: int) -> None:
         if col == 0:  # COL_NUM
@@ -1789,6 +2094,7 @@ class MainWindow(QMainWindow):
 
         self._reindex_chapters()
         self._chapter_table.populate(self._book.chapters)
+        self._refresh_chapter_durations_ui()
         self._chapter_table.setCurrentCell(row + 1, ChapterTable.COL_TITLE)
         self._update_chapter_buttons()
         self._set_status(
@@ -1836,6 +2142,7 @@ class MainWindow(QMainWindow):
             ch.start_time = cursor
             cursor += dur
         self._book.total_duration = cursor
+        self._refresh_chapter_durations_ui()
 
     def _sync_titles_from_table(self) -> None:
         """Write table-edited titles back into self._book.chapters before structural change."""
@@ -1858,6 +2165,7 @@ class MainWindow(QMainWindow):
             if ms is not None and i < len(self._book.chapters):
                 self._book.chapters[i].start_time = ms / 1000.0
         self._chapter_durations = self._derive_durations(self._book)
+        self._refresh_chapter_durations_ui()
 
     def _update_chapter_buttons(self) -> None:
         """Show/enable chapter toolbar buttons based on timeline structure and selection."""
@@ -1931,6 +2239,7 @@ class MainWindow(QMainWindow):
         )
         self._reindex_chapters()
         self._chapter_table.populate(self._book.chapters)
+        self._refresh_chapter_durations_ui()
         self._chapter_table.setCurrentCell(i - 1, ChapterTable.COL_TITLE)
 
     def _on_chapter_move_down(self) -> None:
@@ -1958,6 +2267,7 @@ class MainWindow(QMainWindow):
         )
         self._reindex_chapters()
         self._chapter_table.populate(self._book.chapters)
+        self._refresh_chapter_durations_ui()
         self._chapter_table.setCurrentCell(i + 1, ChapterTable.COL_TITLE)
 
     def _on_shift_chapters(self) -> None:
@@ -1981,6 +2291,8 @@ class MainWindow(QMainWindow):
                 ch.start_time = max(0.0, ch.start_time + offset)
 
         self._chapter_table.populate(self._book.chapters)
+        self._chapter_durations = self._derive_durations(self._book)
+        self._refresh_chapter_durations_ui()
 
         # Reselect the shifted rows
         self._chapter_table.clearSelection()
@@ -2011,6 +2323,7 @@ class MainWindow(QMainWindow):
         else:
             self._remove_chapters_edit_mode(selected)
         self._chapter_table.populate(self._book.chapters)
+        self._refresh_chapter_durations_ui()
         new_row = min(selected[0], self._chapter_table.rowCount() - 1)
         if new_row >= 0:
             self._chapter_table.setCurrentCell(new_row, ChapterTable.COL_TITLE)
@@ -2090,6 +2403,7 @@ class MainWindow(QMainWindow):
 
         self._reindex_chapters()
         self._chapter_table.populate(self._book.chapters)
+        self._refresh_chapter_durations_ui()
         self._chapter_table.setCurrentCell(first, ChapterTable.COL_TITLE)
 
         if len(self._book.files) > 1:
@@ -2145,6 +2459,7 @@ class MainWindow(QMainWindow):
                 self._book.chapters = chapters
                 self._chapter_table.populate(chapters)
                 self._chapter_durations = self._derive_durations(self._book)
+                self._refresh_chapter_durations_ui()
                 if len(self._book.files) > 1:
                     self._chapters_diverged = True
                 self._update_chapter_buttons()

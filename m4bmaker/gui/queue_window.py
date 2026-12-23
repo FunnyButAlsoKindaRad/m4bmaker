@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
+    QFrame,
     QHBoxLayout,
     QHeaderView,
     QLabel,
@@ -67,8 +68,22 @@ class QueueWindow(QMainWindow):
         central = QWidget()
         self.setCentralWidget(central)
         layout = QVBoxLayout(central)
-        layout.setContentsMargins(12, 12, 12, 12)
-        layout.setSpacing(8)
+        layout.setContentsMargins(16, 16, 16, 16)
+        layout.setSpacing(12)
+
+        # Summary header bar
+        header = QFrame()
+        header.setObjectName("queueHeader")
+        hrow = QHBoxLayout(header)
+        hrow.setContentsMargins(14, 10, 14, 10)
+        hrow.setSpacing(10)
+        htitle = QLabel("Batch Encode & Lossless Queue")
+        htitle.setObjectName("sectionTitle")
+        hrow.addWidget(htitle, 1)
+        self._summary_lbl = QLabel("0 queued")
+        self._summary_lbl.setObjectName("modeBadge")
+        hrow.addWidget(self._summary_lbl)
+        layout.addWidget(header)
 
         # Table
         self._table = QTableWidget(0, 3)
@@ -83,25 +98,26 @@ class QueueWindow(QMainWindow):
         self._table.horizontalHeader().setSectionResizeMode(
             2, QHeaderView.ResizeMode.Fixed
         )
-        self._table.setColumnWidth(1, 90)
-        self._table.setColumnWidth(2, 160)
+        self._table.setColumnWidth(1, 130)
+        self._table.setColumnWidth(2, 165)
         self._table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
         self._table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
         self._table.setAlternatingRowColors(True)
         self._table.verticalHeader().setVisible(False)
         self._table.setShowGrid(False)
         self._table.cellDoubleClicked.connect(self._on_cell_double_clicked)
-        layout.addWidget(self._table)
+        layout.addWidget(self._table, 1)
 
         # Buttons
         btn_row = QHBoxLayout()
-        btn_row.setSpacing(6)
+        btn_row.setSpacing(8)
 
-        self._start_btn = QPushButton("▶  Start Queue")
+        self._start_btn = QPushButton("Start Queue")
+        self._start_btn.setObjectName("primaryActionBtn")
         self._start_btn.clicked.connect(self._on_start)
         btn_row.addWidget(self._start_btn)
 
-        self._stop_btn = QPushButton("■  Stop")
+        self._stop_btn = QPushButton("Stop")
         self._stop_btn.clicked.connect(self._on_stop)
         btn_row.addWidget(self._stop_btn)
 
@@ -119,8 +135,8 @@ class QueueWindow(QMainWindow):
 
         # Status line
         self._status_lbl = QLabel("")
+        self._status_lbl.setObjectName("statusLabel")
         self._status_lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self._status_lbl.setStyleSheet("color: #888888; font-size: 11px;")
         layout.addWidget(self._status_lbl)
 
     # ── table helpers ─────────────────────────────────────────────────────────
@@ -163,7 +179,7 @@ class QueueWindow(QMainWindow):
         bar.setValue(int(job.progress * 100))
         bar.setTextVisible(job.status == JobStatus.RUNNING)
         self._table.setCellWidget(row, _COL_PROGRESS, bar)
-        self._table.setRowHeight(row, 28)
+        self._table.setRowHeight(row, 32)
 
     def _update_row(self, row: int, job: Job) -> None:
         title_item = self._table.item(row, _COL_TITLE)
@@ -210,6 +226,17 @@ class QueueWindow(QMainWindow):
         self._stop_btn.setEnabled(running)
         self._clear_btn.setEnabled(has_completed)
 
+        total = len(self._qm.jobs)
+        done = len(self._qm.completed_jobs)
+        queued = len(self._qm.pending_jobs)
+        if hasattr(self, "_summary_lbl"):
+            if running:
+                self._summary_lbl.setText(f"Running · {done}/{total} done")
+            elif total:
+                self._summary_lbl.setText(f"{queued} queued · {done}/{total} done")
+            else:
+                self._summary_lbl.setText("Empty")
+
         active = self._qm.active_jobs
         if active:
             self._status_lbl.setText(
@@ -218,8 +245,6 @@ class QueueWindow(QMainWindow):
         elif running:
             self._status_lbl.setText("Processing…")
         else:
-            total = len(self._qm.jobs)
-            done = len(self._qm.completed_jobs)
             self._status_lbl.setText(f"{done}/{total} complete" if total else "")
 
     # ── slots ─────────────────────────────────────────────────────────────────

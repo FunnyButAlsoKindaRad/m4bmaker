@@ -19,6 +19,8 @@ class ApiPrefsDialog(QDialog):
         self.setMinimumWidth(400)
 
         layout = QVBoxLayout(self)
+        layout.setContentsMargins(16, 16, 16, 16)
+        layout.setSpacing(10)
 
         layout.addWidget(QLabel("Google Books API Key:"))
         self.key_input = QLineEdit()
@@ -30,12 +32,15 @@ class ApiPrefsDialog(QDialog):
         layout.addWidget(test_btn, 0, Qt.AlignmentFlag.AlignRight)
 
         btn_box = QHBoxLayout()
+        btn_box.setSpacing(8)
+        btn_box.addStretch()
         save_btn = QPushButton("Save")
+        save_btn.setObjectName("primaryActionBtn")
         cancel_btn = QPushButton("Cancel")
         save_btn.clicked.connect(self._save)
         cancel_btn.clicked.connect(self.reject)
-        btn_box.addWidget(save_btn)
         btn_box.addWidget(cancel_btn)
+        btn_box.addWidget(save_btn)
         layout.addLayout(btn_box)
 
     def _test_key(self):

@@ -1,4 +1,4 @@
-"""Unified Book & Export tab and live Source badge labelling."""
+"""Unified workspace tabs and live Source badge labelling."""
 
 from __future__ import annotations
 
@@ -28,7 +28,7 @@ def _fake_book(files: list[Path]) -> Book:
 
 def test_starts_in_ready_state(window):
     assert window._mode_badge.text() == "Ready"
-    assert window._tabs.tabText(_MODE_TAB_INDEX) == "Book & Export"
+    assert window._tabs.tabText(_MODE_TAB_INDEX) == "Chapters"
 
 
 def test_m4b_defaults_to_lossless_and_keeps_static_tab_label(window, tmp_path):
@@ -36,7 +36,7 @@ def test_m4b_defaults_to_lossless_and_keeps_static_tab_label(window, tmp_path):
     m4b.write_bytes(b"\x00")
     window._apply_book_to_ui(_fake_book([m4b]))
     assert window._mode_badge.text() == "M4B · Lossless"
-    assert window._tabs.tabText(_MODE_TAB_INDEX) == "Book & Export"
+    assert window._tabs.tabText(_MODE_TAB_INDEX) == "Chapters"
 
 
 def test_m4b_reencode_toggle_updates_badge(window, tmp_path):
@@ -56,7 +56,7 @@ def test_multi_file_folder_shows_folder_encode_badge(window, tmp_path):
     f2.write_bytes(b"\x00")
     window._apply_book_to_ui(_fake_book([f1, f2]))
     assert window._mode_badge.text() == "Folder · Encode"
-    assert window._tabs.tabText(_MODE_TAB_INDEX) == "Book & Export"
+    assert window._tabs.tabText(_MODE_TAB_INDEX) == "Chapters"
 
 
 def test_clearing_the_folder_returns_to_ready(window, tmp_path):
@@ -65,10 +65,11 @@ def test_clearing_the_folder_returns_to_ready(window, tmp_path):
     window._apply_book_to_ui(_fake_book([m4b]))
     window._on_folder_cleared()
     assert window._mode_badge.text() == "Ready"
-    assert window._tabs.tabText(_MODE_TAB_INDEX) == "Book & Export"
+    assert window._tabs.tabText(_MODE_TAB_INDEX) == "Chapters"
 
 
-def test_mode_tab_index_points_at_book_and_export_tab(window):
-    """Tab order stays consistent: Book & Export followed by Chapters."""
-    assert window._tabs.tabText(_MODE_TAB_INDEX) == "Book & Export"
-    assert window._tabs.tabText(1) == "Chapters"
+def test_mode_tab_index_points_at_chapters_workspace_tab(window):
+    """Tab order stays consistent: Chapters, Encoding / Output, Analysis."""
+    assert window._tabs.tabText(_MODE_TAB_INDEX) == "Chapters"
+    assert window._tabs.tabText(1) == "Encoding / Output"
+    assert window._tabs.tabText(2) == "Analysis"
