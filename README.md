@@ -1,8 +1,8 @@
 <div align="center">
 
-<img src="https://m4bookmaker.sageframe.net/assets/icons/app-icon.png" width="96" alt="m4Bookmaker icon" />
+<img src="https://m4bookmaker.sageframe.net/assets/icons/app-icon.png" width="96" alt="m4bmaker icon" />
 
-# m4Bookmaker
+# m4bmaker
 
 Convert a folder of audio files into a clean M4B audiobook — in seconds.
 
@@ -19,10 +19,10 @@ Convert a folder of audio files into a clean M4B audiobook — in seconds.
 
 </div>
 
-Drag in a folder, adjust your chapters, hit Convert. m4Bookmaker handles the rest — chapters, cover art, metadata, and even repairs broken audio files automatically.
+Drag in a folder, adjust your chapters, hit Convert. m4bmaker handles the rest — chapters, cover art, metadata, and even repairs broken audio files automatically.
 
 <div align="center">
-<img src="https://m4bookmaker.sageframe.net/assets/img/convert.png" width="640" alt="m4Bookmaker — main window" />
+<img src="https://m4bookmaker.sageframe.net/assets/img/convert.png" width="640" alt="m4bmaker — main window" />
 </div>
 
 **[Website](https://m4bookmaker.sageframe.net)** · **[Help & Docs](https://m4bookmaker.sageframe.net/help.html)** · **[Report a Bug](https://github.com/sageframe-no-kaji/m4bmaker/issues)**
@@ -44,7 +44,7 @@ Drag in a folder, adjust your chapters, hit Convert. m4Bookmaker handles the res
 - **Full CLI** — everything in the GUI is scriptable from the command line
 
 <div align="center">
-<img src="https://m4bookmaker.sageframe.net/assets/img/chapter.png" width="640" alt="m4Bookmaker — chapter editor" />
+<img src="https://m4bookmaker.sageframe.net/assets/img/chapter.png" width="640" alt="m4bmaker — chapter editor" />
 </div>
 
 ---
@@ -139,7 +139,7 @@ m4bmaker <folder> [options]
 
 ## Privacy & network activity
 
-m4Bookmaker is fully local — it never uploads your audio files or metadata.
+m4bmaker is fully local — it never uploads your audio files or metadata.
 
 **Update checker:** On startup, the GUI makes a single outbound request to the GitHub Releases API to check whether a newer version is available:
 

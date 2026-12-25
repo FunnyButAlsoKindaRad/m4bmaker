@@ -140,7 +140,7 @@ exe = EXE(
     a.scripts,
     [],
     exclude_binaries=True,
-    name="m4Bookmaker",
+    name="m4bmaker",
     debug=False,
     bootloader_ignore_signals=False,
     strip=False,
@@ -157,5 +157,5 @@ coll = COLLECT(
     strip=False,
     upx=False,
     upx_exclude=[],
-    name="m4Bookmaker",
+    name="m4bmaker",
 )

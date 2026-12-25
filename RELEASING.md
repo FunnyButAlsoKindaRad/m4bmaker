@@ -99,7 +99,7 @@ git tag v<version>
 git push origin v<version>
 ```
 
-Go to https://github.com/sageframe-no-kaji/m4bmaker/actions and watch the Windows build run. It takes a few minutes. When it finishes, download the artifact: `m4Bookmaker-windows-setup.zip`.
+Go to https://github.com/sageframe-no-kaji/m4bmaker/actions and watch the Windows build run. It takes a few minutes. When it finishes, download the artifact: `m4bmaker-windows-setup.zip`.
 
 Test the installer on Windows before distributing.
 

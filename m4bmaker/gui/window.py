@@ -159,7 +159,7 @@ _MODE_TAB_INDEX = 0
 class MainWindow(QMainWindow):
     def __init__(self) -> None:
         super().__init__()
-        self.setWindowTitle("m4Bookmaker")
+        self.setWindowTitle("m4bmaker")
         icon = app_icon()
         if not icon.isNull():
             self.setWindowIcon(icon)
@@ -250,7 +250,7 @@ class MainWindow(QMainWindow):
         
         file_menu.addSeparator()
 
-        quit_action = QAction("Quit m4Bookmaker", self)
+        quit_action = QAction("Quit m4bmaker", self)
         quit_action.setShortcut(QKeySequence.StandardKey.Quit)
         # F11: route through close() so closeEvent's cancel/wait guard runs,
         # rather than QApplication.quit which bypasses it (Cmd+Q mid-encode
@@ -284,7 +284,7 @@ class MainWindow(QMainWindow):
 
         help_menu = mb.addMenu("Help")
 
-        about_action = QAction("About m4Bookmaker", self)
+        about_action = QAction("About m4bmaker", self)
         about_action.triggered.connect(self._show_about)
         help_menu.addAction(about_action)
         
@@ -417,7 +417,7 @@ class MainWindow(QMainWindow):
     def _show_about(self) -> None:
         tokens = get_theme_tokens(self._dark_mode)
         dlg = QDialog(self)
-        dlg.setWindowTitle("About m4Bookmaker")
+        dlg.setWindowTitle("About m4bmaker")
         dlg.setFixedWidth(340)
 
         v = QVBoxLayout(dlg)
@@ -430,7 +430,7 @@ class MainWindow(QMainWindow):
         icon_lbl.setStyleSheet("background: transparent; margin-bottom: 14px;")
         v.addWidget(icon_lbl)
 
-        name_lbl = QLabel("m4Bookmaker")
+        name_lbl = QLabel("m4bmaker")
         name_lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
         name_lbl.setStyleSheet(
             f"font-size: 22px; font-weight: 700; color: {tokens['ink']}; background: transparent;"
@@ -536,7 +536,7 @@ class MainWindow(QMainWindow):
         brand_row = QHBoxLayout()
         brand_row.setContentsMargins(0, 0, 0, 0)
         brand_row.setSpacing(8)
-        brand_lbl = QLabel("m4Bookmaker")
+        brand_lbl = QLabel("m4bmaker")
         brand_lbl.setObjectName("spineBrand")
         brand_row.addWidget(brand_lbl)
         brand_row.addStretch()
@@ -692,7 +692,7 @@ class MainWindow(QMainWindow):
 
     def _show_update_bar(self, new_version: str) -> None:
         """Slot called by UpdateChecker when a newer release is available."""
-        self._update_label.setText(f"m4Bookmaker {new_version} is available.")
+        self._update_label.setText(f"m4bmaker {new_version} is available.")
         self._update_bar.show()
 
     # ── Flat Workspace Tabs ───────────────────────────────────────────────────

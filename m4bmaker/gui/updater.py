@@ -1,4 +1,4 @@
-"""Background update checker for m4Bookmaker.
+"""Background update checker for m4bmaker.
 
 Runs once per session at startup in a QThread. Silently fetches the GitHub
 Releases API, compares the latest tag against the running __version__, and
@@ -12,7 +12,7 @@ Fails silently on any network or parse error — the user is never informed of
 a failed check.
 
 Privacy note:
-    This is the only outbound network call made by m4Bookmaker. It sends your
+    This is the only outbound network call made by m4bmaker. It sends your
     IP address and the installed version to the GitHub API. No other data is
     transmitted. See README.md for details.
 """

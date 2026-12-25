@@ -56,7 +56,7 @@ def _download_file_stream(
 ) -> None:
     """Download a file with HTTP streaming into a temporary file before atomic rename."""
     temp_path = dest_path.with_name(dest_path.name + ".download")
-    headers = {"User-Agent": "m4Bookmaker/1.0 (https://github.com/FunnyButAlsoKindaRad/m4bmaker)"}
+    headers = {"User-Agent": "m4bmaker/1.0 (https://github.com/FunnyButAlsoKindaRad/m4bmaker)"}
     req = urllib.request.Request(url, headers=headers)
     ctx = _create_ssl_context()
 
@@ -192,7 +192,7 @@ def validate_hf_repo_ct2(repo_id: str) -> tuple[bool, str]:
         )
 
     api_url = f"https://huggingface.co/api/models/{clean_repo}"
-    headers = {"User-Agent": "m4Bookmaker/1.0 (https://github.com/FunnyButAlsoKindaRad/m4bmaker)"}
+    headers = {"User-Agent": "m4bmaker/1.0 (https://github.com/FunnyButAlsoKindaRad/m4bmaker)"}
     req = urllib.request.Request(api_url, headers=headers)
     ctx = _create_ssl_context()
 

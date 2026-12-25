@@ -2175,7 +2175,7 @@ class TestQuitRoutesThroughClose:
             w.show()
             quit_action = None
             for action in w.findChildren(QAction):
-                if action.text() == "Quit m4Bookmaker":
+                if action.text() == "Quit m4bmaker":
                     quit_action = action
                     break
             assert quit_action is not None

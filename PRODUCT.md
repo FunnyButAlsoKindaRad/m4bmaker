@@ -12,7 +12,7 @@ General audiobook creators and listeners on desktop (Windows and macOS, plus Lin
 
 ## Product Purpose
 
-**m4Bookmaker** (`m4bmaker`) converts folders of audio files or single audio tracks into chaptered, tagged `.m4b` audiobooks, and lets users inspect, repair, edit, split, and re-export existing `.m4b` files without leaving one unified project workflow.
+**m4bmaker** converts folders of audio files or single audio tracks into chaptered, tagged `.m4b` audiobooks, and lets users inspect, repair, edit, split, and re-export existing `.m4b` files without leaving one unified project workflow.
 
 Success means a user can drop in audio or an `.m4b`, verify metadata, cover art, chapters, and audio health at a glance, preview boundaries by ear, align/edit chapters, and export or queue cleanly without fighting hidden modes or scattered controls.
 
@@ -39,8 +39,8 @@ Desktop usage (Windows, macOS, Linux) in a unified `PySide6` (`QMainWindow`) pro
 
 ## Brand Commitments
 
-- **Product Name**: **m4Bookmaker** (`m4bmaker` CLI/package).
-- **Existing App Icon / Mark**: Existing brand mark referenced in README (`m4Bookmaker`) and SVG icon pipeline (`svg_icons.py`, `icons.py`); maintain clear, crisp vector iconography without emoji glyphs.
+- **Product Name**: **m4bmaker** (GUI, CLI, and package).
+- **Existing App Icon / Mark**: Existing brand mark referenced in README (`m4bmaker`) and SVG icon pipeline (`svg_icons.py`, `icons.py`); maintain clear, crisp vector iconography without emoji glyphs.
 
 ## Evidence on Hand
 

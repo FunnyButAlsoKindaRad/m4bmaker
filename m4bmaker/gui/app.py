@@ -33,7 +33,7 @@ def main() -> None:
             import ctypes
 
             ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID(
-                "sageframe.m4bookmaker"
+                "sageframe.m4bmaker"
             )
         except Exception:  # noqa: BLE001
             pass

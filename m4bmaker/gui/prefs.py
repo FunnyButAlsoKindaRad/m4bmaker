@@ -1,4 +1,4 @@
-"""Persistent user preferences for the m4Bookmaker GUI.
+"""Persistent user preferences for the m4bmaker GUI.
 
 Preferences are stored as JSON in the platform-appropriate config directory:
   - macOS:   ~/Library/Application Support/m4bmaker/prefs.json

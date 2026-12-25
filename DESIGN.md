@@ -1,5 +1,5 @@
 ---
-name: m4Bookmaker
+name: m4bmaker
 description: Spoken-word audiobook desktop studio anchored by a persistent spruce book spine and crisp alabaster workspace.
 colors:
   spruce-spine: "#0F3D3E"
@@ -61,13 +61,13 @@ components:
     width: "348px"
 ---
 
-# Design System: m4Bookmaker ("Spruce & Brass")
+# Design System: m4bmaker ("Spruce & Brass")
 
 ## Overview
 
 **Creative North Star: "The Spoken-Word Library Clamshell & Spine"**
 
-m4Bookmaker treats audiobook mastering—both assembling raw track folders and repairing existing `.m4b` files—as one calm, tactile desktop workshop. A deep dyed-buckram **spruce spine** stays anchored on the left to hold source files, cover art, book identity tags, and live preflight health, while a crisp **alabaster (or night-buckram dark) workspace** opens on the right for chapter scrubbing, alignment, encoding, and batch queueing.
+m4bmaker treats audiobook mastering—both assembling raw track folders and repairing existing `.m4b` files—as one calm, tactile desktop workshop. A deep dyed-buckram **spruce spine** stays anchored on the left to hold source files, cover art, book identity tags, and live preflight health, while a crisp **alabaster (or night-buckram dark) workspace** opens on the right for chapter scrubbing, alignment, encoding, and batch queueing.
 
 This visual world deliberately replaces both the incumbent warm-cream/terracotta paper look and generic dark-gray DAW media converters. Surfaces rely on crisp 1px hairlines, tonal separation, and zero nested tabs.
 

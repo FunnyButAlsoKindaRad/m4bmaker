@@ -231,6 +231,6 @@ def app_icon_path() -> Optional[Path]:
 
 
 def app_icon() -> QIcon:
-    """Load the m4Bookmaker application icon for titlebar and taskbar use."""
+    """Load the m4bmaker application icon for titlebar and taskbar use."""
     path = app_icon_path()
     return QIcon(str(path)) if path is not None else QIcon()

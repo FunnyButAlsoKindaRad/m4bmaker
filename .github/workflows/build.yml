@@ -1,7 +1,7 @@
 name: Build Windows
 
 # Produces a private Windows installer artifact (not a public GitHub Release).
-# Download from the Actions run → Artifacts → m4Bookmaker-windows-setup.zip.
+# Download from the Actions run → Artifacts → m4bmaker-windows-setup.zip.
 # Then upload the unzipped .exe to Payhip manually.
 
 on:
@@ -62,13 +62,13 @@ jobs:
       - name: Upload installer artifact
         uses: actions/upload-artifact@v4
         with:
-          name: m4Bookmaker-windows-setup
-          path: dist/m4Bookmaker-windows-setup.exe
+          name: m4bmaker-windows-setup
+          path: dist/m4bmaker-windows-setup.exe
           retention-days: 30
 
       - name: Upload portable artifact
         uses: actions/upload-artifact@v4
         with:
-          name: m4Bookmaker-windows-portable
-          path: dist/m4Bookmaker
+          name: m4bmaker-windows-portable
+          path: dist/m4bmaker
           retention-days: 30
