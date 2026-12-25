@@ -767,6 +767,7 @@ class SttSettingsDialog(QDialog):
         self._biasing_check.setChecked(bool(prefs.get("stt_prompt_biasing") if prefs.get("stt_prompt_biasing") is not None else True))
         self._noise_spin.setValue(int(prefs.get("stt_noise_db") or -35))
         self._min_silence_spin.setValue(int(float(prefs.get("stt_min_silence_s") or 0.3) * 1000))
+        self._dir_edit.setText(str(get_models_dir()))
 
         self._refresh_model_combo(select_key=DEFAULT_MODEL)
         self._update_model_status()

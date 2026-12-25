@@ -86,24 +86,40 @@ def _download_file_stream(
         raise
 
 
+def _is_dir_writable(path: Path) -> bool:
+    """Return True if *path* is an existing directory we can write files into."""
+    if not path.is_dir():
+        return False
+    probe = path / ".m4bmaker_write_probe"
+    try:
+        probe.write_bytes(b"")
+        probe.unlink(missing_ok=True)
+        return True
+    except OSError:
+        return False
+
+
 def get_models_dir() -> Path:
     """Return the directory where STT models are stored.
 
     Checks:
-    1. Custom path set in user preferences.
-    2. Portable './models' directory alongside executable or script.
-    3. User data directory (%LOCALAPPDATA%/m4bmaker/models or %APPDATA%/m4bmaker/models).
+    1. Existing writable custom path set in user preferences (stale/deleted
+       paths are ignored instead of silently recreated).
+    2. Portable './models' directory alongside executable or script, provided
+       it is writable (read-only Program Files installs fall back cleanly).
+    3. User data directory (%LOCALAPPDATA%/m4bmaker/m4bmaker/models).
     """
     from m4bmaker.gui import prefs
 
     custom = prefs.get("stt_models_dir")
     if custom:
         p = Path(str(custom))
-        try:
-            p.mkdir(parents=True, exist_ok=True)
+        if _is_dir_writable(p):
             return p
-        except Exception as exc:
-            _log.warning("Could not use custom models dir '%s': %s", p, exc)
+        _log.warning(
+            "Ignoring missing or unwritable custom models dir '%s'; falling back to default.",
+            p,
+        )
 
     # Check portable folder next to exe/app root
     if getattr(sys, "frozen", False):
@@ -113,17 +129,18 @@ def get_models_dir() -> Path:
         exe_dir = Path(__file__).resolve().parent.parent.parent
 
     portable_dir = exe_dir / "models"
-    if portable_dir.is_dir():
+    if _is_dir_writable(portable_dir):
         return portable_dir
 
-    if getattr(sys, "frozen", False):
+    if getattr(sys, "frozen", False) and not portable_dir.exists():
         try:
             portable_dir.mkdir(parents=True, exist_ok=True)
-            return portable_dir
-        except Exception:
+            if _is_dir_writable(portable_dir):
+                return portable_dir
+        except OSError:
             pass
 
-    # Standard user app data
+    # Standard user app data (safe fallback for Program Files installs)
     default_dir = Path(user_data_dir("m4bmaker")) / "models"
     default_dir.mkdir(parents=True, exist_ok=True)
     return default_dir

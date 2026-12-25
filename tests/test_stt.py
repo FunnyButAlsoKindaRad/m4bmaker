@@ -500,3 +500,69 @@ def test_scanned_models_listed_under_base_en() -> None:
         assert "custom-whisper-v2" in dlg._model_combo.itemText(2)
         dlg.close()
 
+
+def test_get_models_dir_ignores_missing_custom_dir(tmp_path: Path) -> None:
+    """Stale/deleted stt_models_dir must not be recreated; fall back cleanly."""
+    from unittest.mock import patch
+    from m4bmaker.stt.models import get_models_dir
+
+    stale_dir = tmp_path / "m4Bookmaker-windows-portable" / "models"
+    fallback_dir = tmp_path / "appdata"
+    with (
+        patch("m4bmaker.gui.prefs.get", return_value=str(stale_dir)),
+        patch("m4bmaker.stt.models.user_data_dir", return_value=str(fallback_dir)),
+        patch("m4bmaker.stt.models.sys.frozen", True, create=True),
+        patch("m4bmaker.stt.models.sys.executable", str(tmp_path / "m4bmaker" / "m4bmaker.exe")),
+    ):
+        (tmp_path / "m4bmaker").mkdir(parents=True, exist_ok=True)
+        resolved = get_models_dir()
+
+    assert not stale_dir.exists()
+    assert resolved == tmp_path / "m4bmaker" / "models"
+
+
+def test_get_models_dir_falls_back_when_portable_dir_unwritable(tmp_path: Path) -> None:
+    """Read-only install dir (e.g. Program Files) falls back to user_data_dir."""
+    from unittest.mock import patch
+    from m4bmaker.stt.models import get_models_dir
+
+    exe_dir = tmp_path / "Program Files" / "m4bmaker"
+    portable_dir = exe_dir / "models"
+    portable_dir.mkdir(parents=True)
+    fallback_dir = tmp_path / "appdata"
+
+    with (
+        patch("m4bmaker.gui.prefs.get", return_value=""),
+        patch("m4bmaker.stt.models._is_dir_writable", return_value=False),
+        patch("m4bmaker.stt.models.user_data_dir", return_value=str(fallback_dir)),
+        patch("m4bmaker.stt.models.sys.frozen", True, create=True),
+        patch("m4bmaker.stt.models.sys.executable", str(exe_dir / "m4bmaker.exe")),
+    ):
+        resolved = get_models_dir()
+
+    assert resolved == fallback_dir / "models"
+
+
+def test_reset_stt_defaults_clears_custom_models_dir() -> None:
+    """Resetting STT defaults clears stt_models_dir so stale paths cannot linger."""
+    from unittest.mock import patch
+    from m4bmaker.gui import prefs
+
+    stored = {"stt_models_dir": "C:/old/m4Bookmaker/models", "stt_window_min": 8}
+
+    def fake_load() -> dict[str, object]:
+        return dict(stored)
+
+    def fake_save(data: dict[str, object]) -> None:
+        stored.clear()
+        stored.update(data)
+
+    with (
+        patch("m4bmaker.gui.prefs.load", side_effect=fake_load),
+        patch("m4bmaker.gui.prefs.save", side_effect=fake_save),
+    ):
+        prefs.reset_stt_defaults()
+
+    assert stored["stt_models_dir"] == ""
+    assert stored["stt_window_min"] == 3
+

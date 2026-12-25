@@ -43,6 +43,7 @@ _DEFAULTS: dict[str, object] = {
     "stt_heading_keywords": "chronicle, book, act, section, canto",
     "stt_prompt_biasing": True,
     "stt_language": "auto",
+    "stt_models_dir": "",
 }
 
 

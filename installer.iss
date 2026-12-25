@@ -4,7 +4,7 @@
 #define AppName "m4bmaker"
 #define AppVersion "2.0.0"
 #define AppPublisher "Sageframe"
-#define AppURL "https://m4bookmaker.sageframe.net"
+#define AppURL "https://github.com/FunnyButAlsoKindaRad/m4bmaker"
 #define AppExeName "m4bmaker.exe"
 
 [Setup]
@@ -13,9 +13,11 @@ AppName={#AppName}
 AppVersion={#AppVersion}
 AppPublisher={#AppPublisher}
 AppPublisherURL={#AppURL}
-AppSupportURL={#AppURL}/help.html
+AppSupportURL={#AppURL}/issues
 DefaultDirName={autopf}\{#AppName}
+UsePreviousAppDir=no
 DefaultGroupName={#AppName}
+CloseApplications=yes
 AllowNoIcons=yes
 UninstallDisplayIcon={app}\{#AppExeName}
 SetupIconFile=m4bmaker\gui\resources\m4bmaker.ico
@@ -33,6 +35,9 @@ Name: "english"; MessagesFile: "compiler:Default.isl"
 
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
+
+[InstallDelete]
+Type: files; Name: "{app}\m4Bookmaker.exe"
 
 [Files]
 Source: "dist\m4bmaker\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
