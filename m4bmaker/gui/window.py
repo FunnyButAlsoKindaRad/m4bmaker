@@ -73,6 +73,7 @@ from m4bmaker import __version__
 from m4bmaker.models import Book, Chapter, PipelineResult
 from m4bmaker.gui.player import AudioPlayerWidget
 from m4bmaker.gui.icons import (
+    app_icon,
     dark_mode_icon,
     queue_icon,
     settings_icon,
@@ -159,6 +160,9 @@ class MainWindow(QMainWindow):
     def __init__(self) -> None:
         super().__init__()
         self.setWindowTitle("m4Bookmaker")
+        icon = app_icon()
+        if not icon.isNull():
+            self.setWindowIcon(icon)
         self.setMinimumWidth(980)
         self.setMinimumHeight(680)
         self.resize(1180, 780)

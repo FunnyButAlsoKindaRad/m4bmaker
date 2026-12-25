@@ -146,7 +146,7 @@ exe = EXE(
     strip=False,
     upx=False,
     console=False,           # windowed app; no terminal window
-    icon="m4bmaker/gui/resources/audiobookbinder.ico",
+    icon="m4bmaker/gui/resources/m4bmaker.ico",
 )
 
 coll = COLLECT(

@@ -21,6 +21,9 @@ back into the GUI package.
 from __future__ import annotations
 
 import math
+import sys
+from pathlib import Path
+from typing import Optional
 
 from PySide6.QtCore import QPointF, QRectF, Qt
 from PySide6.QtGui import QColor, QIcon, QPainter, QPainterPath, QPen, QPixmap
@@ -210,3 +213,24 @@ def load_svg_icon(svg_text: str, color: str, size: int = 128, offset_x: float = 
     painter.end()
     
     return QIcon(pixmap)
+
+
+def app_icon_path() -> Optional[Path]:
+    """Return the path to the bundled ``m4bmaker.ico`` app icon, if present."""
+    candidates: list[Path] = []
+    meipass = getattr(sys, "_MEIPASS", None)
+    if meipass:
+        candidates.append(
+            Path(meipass) / "m4bmaker" / "gui" / "resources" / "m4bmaker.ico"
+        )
+    candidates.append(Path(__file__).resolve().parent / "resources" / "m4bmaker.ico")
+    for candidate in candidates:
+        if candidate.is_file():
+            return candidate
+    return None
+
+
+def app_icon() -> QIcon:
+    """Load the m4Bookmaker application icon for titlebar and taskbar use."""
+    path = app_icon_path()
+    return QIcon(str(path)) if path is not None else QIcon()

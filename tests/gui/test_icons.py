@@ -179,3 +179,15 @@ def test_window_builds_the_toggle_from_an_icon_not_a_label():
     source = (GUI_PACKAGE / "window.py").read_text(encoding="utf-8")
     assert "dark_mode_icon(self._dark_mode)" in source
     assert not re.search(r"_dark_btn\s*=\s*QPushButton\(\s*['\"]", source)
+
+
+def test_app_icon_loads_expected_ico_sizes(qapp):
+    """Bundled Windows .ico loads cleanly with standard titlebar/taskbar sizes."""
+    from m4bmaker.gui.icons import app_icon, app_icon_path
+
+    path = app_icon_path()
+    assert path is not None and path.name == "m4bmaker.ico" and path.is_file()
+    icon = app_icon()
+    assert not icon.isNull()
+    sizes = {(s.width(), s.height()) for s in icon.availableSizes()}
+    assert {(16, 16), (24, 24), (32, 32), (48, 48), (64, 64), (128, 128), (256, 256)}.issubset(sizes)
