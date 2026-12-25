@@ -2256,3 +2256,16 @@ class TestSpruceBrassDesign:
         w._folder_zone.set_path(f)
         assert w._folder_zone.path() == f
         assert w._folder_zone._clear_btn.isVisible()
+
+    def test_icon_tweaker_removed_from_help_menu(self, win):
+        from PySide6.QtWidgets import QMenu
+
+        w, _ = win
+        labels = [
+            action.text()
+            for menu in w.menuBar().findChildren(QMenu)
+            for action in menu.actions()
+        ]
+        assert not any("Icon Tweaker" in label for label in labels)
+        assert not hasattr(w, "_tweaker_act")
+        assert not hasattr(w, "_on_tweaker")

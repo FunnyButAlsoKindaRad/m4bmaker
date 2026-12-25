@@ -2,7 +2,7 @@
 ; Called by GitHub Actions after PyInstaller produces dist\m4bmaker\
 
 #define AppName "m4bmaker"
-#define AppVersion "1.2.0"
+#define AppVersion "2.0.0"
 #define AppPublisher "Sageframe"
 #define AppURL "https://m4bookmaker.sageframe.net"
 #define AppExeName "m4bmaker.exe"

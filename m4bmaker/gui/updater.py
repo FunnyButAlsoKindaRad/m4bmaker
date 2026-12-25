@@ -5,7 +5,7 @@ Releases API, compares the latest tag against the running __version__, and
 emits ``update_available(str)`` with the new version string if one exists.
 
 Network call:
-    GET https://api.github.com/repos/sageframe-no-kaji/m4bmaker/releases/latest
+    GET https://api.github.com/repos/FunnyButAlsoKindaRad/m4bmaker/releases/latest
     User-Agent: m4bmaker/<version>
 
 Fails silently on any network or parse error — the user is never informed of
@@ -30,7 +30,7 @@ from m4bmaker import __version__
 
 _log = logging.getLogger(__name__)
 
-_API_URL = "https://api.github.com/repos/sageframe-no-kaji/m4bmaker/releases/latest"
+_API_URL = "https://api.github.com/repos/FunnyButAlsoKindaRad/m4bmaker/releases/latest"
 _RELEASES_URL = "https://github.com/FunnyButAlsoKindaRad/m4bmaker/releases"
 _TIMEOUT = 5  # seconds
 

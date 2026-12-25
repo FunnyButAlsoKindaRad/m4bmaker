@@ -98,45 +98,10 @@ from m4bmaker.gui.updater import UpdateChecker, _RELEASES_URL
 from m4bmaker.preflight import format_preflight_summary
 from m4bmaker.utils import sanitize_filename_component
 
-try:
-    from PySide6.QtSvg import QSvgRenderer as _QSvgRenderer
-
-    _HAS_SVG = True
-except ImportError:
-    _HAS_SVG = False
-
 _BITRATES = ["32k", "48k", "64k", "96k", "128k", "192k", "256k", "320k"]
 _DEFAULT_BITRATE = "96k"
-_DONATE_URL = "https://buymeacoffee.com/sageframe"
-_GITHUB_URL = "https://github.com/sageframe-no-kaji"
-_SAGEFRAME_URL = "https://sageframe.net"
+_GITHUB_URL = "https://github.com/FunnyButAlsoKindaRad/m4bmaker"
 _BUG_REPORT_URL = "https://tally.so/r/1AKQPW"
-
-# Sageframe brand SVG (embedded so the app has no file dependency)
-_SAGEFRAME_SVG = (
-    b'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 301 301">'
-    b"<defs><style>"
-    b".s1{fill:none;stroke:#c45b35;stroke-linecap:square;stroke-miterlimit:10;stroke-width:23px}"
-    b".s2{fill:#eae5dd}</style></defs>"
-    b'<circle class="s2" cx="150.5" cy="150.5" r="150.5"/>'
-    b'<line class="s1" x1="150.19" y1="52.98" x2="150.19" y2="257.92"/>'
-    b'<line class="s1" x1="86.88" y1="106.38" x2="182.15" y2="203.64"/>'
-    b'<line class="s1" x1="86.88" y1="236.27" x2="150.19" y2="172.97"/>'
-    b'<line class="s1" x1="150.19" y1="43.08" x2="214.12" y2="106.38"/>'
-    b'<line class="s1" x1="86.88" y1="106.38" x2="150.19" y2="43.08"/>'
-    b"</svg>"
-)
-
-
-def _sageframe_pixmap(size: int = 16) -> QPixmap:
-    pix = QPixmap(size, size)
-    pix.fill(Qt.GlobalColor.transparent)
-    if _HAS_SVG:
-        renderer = _QSvgRenderer(_SAGEFRAME_SVG)
-        painter = QPainter(pix)
-        renderer.render(painter)
-        painter.end()
-    return pix
 
 
 def _muted_label(text: str) -> QLabel:
@@ -287,13 +252,6 @@ class MainWindow(QMainWindow):
         about_action = QAction("About m4bmaker", self)
         about_action.triggered.connect(self._show_about)
         help_menu.addAction(about_action)
-        
-        self._tweaker_act = QAction("Icon Tweaker...", self)
-        self._tweaker_act.setShortcut("Ctrl+Shift+T")
-        self._tweaker_act.triggered.connect(self._on_tweaker)
-        help_menu.addAction(self._tweaker_act)
-        
-
 
         help_menu.addSeparator()
 
@@ -409,11 +367,6 @@ class MainWindow(QMainWindow):
 
 
 
-    def _on_tweaker(self) -> None:
-        from m4bmaker.gui.tweaker import IconTweakerDialog
-        self._tweaker_dlg = IconTweakerDialog(self, self)
-        self._tweaker_dlg.show()
-
     def _show_about(self) -> None:
         tokens = get_theme_tokens(self._dark_mode)
         dlg = QDialog(self)
@@ -425,7 +378,9 @@ class MainWindow(QMainWindow):
         v.setSpacing(0)
 
         icon_lbl = QLabel()
-        icon_lbl.setPixmap(_sageframe_pixmap(72))
+        icon_pix = app_icon().pixmap(QSize(72, 72))
+        if not icon_pix.isNull():
+            icon_lbl.setPixmap(icon_pix)
         icon_lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
         icon_lbl.setStyleSheet("background: transparent; margin-bottom: 14px;")
         v.addWidget(icon_lbl)
@@ -444,50 +399,23 @@ class MainWindow(QMainWindow):
         )
         v.addWidget(ver_lbl)
 
-        author_lbl = QLabel("by Andrew T. Marcus")
-        author_lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        author_lbl.setStyleSheet(
-            f"font-size: 13px; color: {tokens['ink_secondary']}; background: transparent;"
-        )
-        v.addWidget(author_lbl)
-
-        sf_lbl = QLabel(
-            f'<a href="{_SAGEFRAME_URL}" style="color: {tokens["ink_muted"]}; text-decoration: none;">Sageframe</a>'
-        )
-        sf_lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        sf_lbl.setOpenExternalLinks(True)
-        sf_lbl.setStyleSheet(
-            "font-size: 12px; background: transparent; margin-bottom: 22px;"
-        )
-        v.addWidget(sf_lbl)
-
         links = QHBoxLayout()
-        links.setSpacing(20)
         links.addStretch()
         gh_lbl = QLabel(
-            f'<a href="{_GITHUB_URL}/m4bmaker" style="color: {tokens["accent"]}; text-decoration: none;">GitHub</a>'
+            f'<a href="{_GITHUB_URL}" style="color: {tokens["accent"]}; text-decoration: none;">GitHub</a>'
         )
         gh_lbl.setOpenExternalLinks(True)
         gh_lbl.setStyleSheet("font-size: 13px; font-weight: 600; background: transparent;")
         links.addWidget(gh_lbl)
-        ko_lbl = QLabel(
-            f'<a href="{_DONATE_URL}" style="color: {tokens["accent"]}; text-decoration: none;">♥ Support</a>'
-        )
-        ko_lbl.setOpenExternalLinks(True)
-        ko_lbl.setStyleSheet("font-size: 13px; font-weight: 600; background: transparent;")
-        links.addWidget(ko_lbl)
         links.addStretch()
         v.addLayout(links)
         v.addSpacing(16)
 
-        _privacy_url = "https://m4bookmaker.sageframe.net/help.html#privacy"
         privacy_lbl = QLabel(
             "Checks GitHub for updates on startup "
-            "(disable: Help → Check for Updates on Startup). "
-            f'<a href="{_privacy_url}" style="color: {tokens["ink_secondary"]};">Privacy info</a>'
+            "(disable: Help → Check for Updates on Startup)."
         )
         privacy_lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        privacy_lbl.setOpenExternalLinks(True)
         privacy_lbl.setStyleSheet(
             f"font-size: 11px; color: {tokens['ink_muted']}; background: transparent;"
         )

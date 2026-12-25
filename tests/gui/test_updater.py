@@ -281,6 +281,18 @@ class TestUpdateCheckerRun:
         assert hasattr(req, "get_header")
         assert f"m4bmaker/{ver}" in req.get_header("User-agent")
 
+    def test_update_urls_target_user_repo(self) -> None:
+        from m4bmaker.gui.updater import _API_URL, _RELEASES_URL
+
+        assert (
+            _API_URL
+            == "https://api.github.com/repos/FunnyButAlsoKindaRad/m4bmaker/releases/latest"
+        )
+        assert (
+            _RELEASES_URL
+            == "https://github.com/FunnyButAlsoKindaRad/m4bmaker/releases"
+        )
+
 
 # ---------------------------------------------------------------------------
 # MainWindow integration — info bar wired correctly (mocked checker)
